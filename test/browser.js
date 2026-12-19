@@ -14,6 +14,8 @@ async function page(viewport) {
   return tab
 }
 
+const shots = process.env.SCREENSHOT_DIR
+const shot = (tab, name) => shots ? tab.screenshot({ path: `${shots}/${name}.png` }) : null
 const button = (tab, name) => tab.getByRole('button', { name, exact: true })
 const visible = (tab, text, timeout = 15_000) => tab.getByText(text, { exact: true }).first().waitFor({ timeout })
 
@@ -82,8 +84,10 @@ try {
   const code = await host.locator('.room-code').innerText()
   assert.match(code, /^[A-HJ-NP-Z2-9]{8}$/)
   await Promise.all(players.map(prepare))
+  await shot(players[0], 'phone-album')
   await Promise.all(players.map((tab, i) => join(tab, code, ['Fuchs', 'Eule'][i], i === 0 ? `${app}?raum=${code}` : null)))
   assert.equal(await host.getByText('Bereit', { exact: true }).count(), 2)
+  await shot(host, 'host-lobby')
   await button(host, 'Spiel starten').click()
   await visible(host, 'Frage 1 von 20')
   await Promise.all(players.map(tab => visible(tab, 'Frage 1 von 20')))
@@ -94,6 +98,8 @@ try {
   const owner = players[guesser === players[0] ? 1 : 0]
   assert.equal(await owner.getByRole('button', { name: /In den Bergen/ }).count(), 0)
   assert.equal(await guesser.locator('img').count(), 0)
+  await shot(host, 'host-question')
+  await shot(guesser, 'phone-question')
   await guesser.getByRole('button', { name: /In den Bergen/ }).click()
   await visible(host, '1 von 1 haben geantwortet.')
   await guesser.reload()
@@ -101,9 +107,12 @@ try {
   await button(host, 'Antwort auflösen').click()
   await visible(host, '1 Punkt')
   await visible(guesser, 'Richtig')
+  await shot(host, 'host-reveal')
+  await shot(guesser, 'phone-reveal')
   await button(host, 'Erzählzeit starten').click()
   await button(host, 'Pausieren').click()
   await visible(guesser, 'Pausiert')
+  await shot(host, 'host-story-paused')
   const before = await host.getByRole('timer').innerText()
   const seconds = clock => clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
   const extended = seconds(before) + 30
@@ -128,6 +137,8 @@ try {
     await visible(tab, 'Endstand')
     await visible(tab, '1 Punkt')
   }
+  await shot(host, 'host-final-scores')
+  await shot(players[0], 'phone-final-scores')
   assert.deepEqual(errors, [])
   console.log('Host and two phones completed all 20 rounds, including phone/host reload recovery.')
 } finally {
