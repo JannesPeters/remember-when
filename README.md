@@ -4,8 +4,8 @@ Ein deutsches Fotoquiz für die Familie: Auf dem Fernseher erscheinen alte Fotos
 
 ## So spielt ihr
 
-1. Auf jedem Handy **Album vorbereiten**. Mindestens zehn Fotos auswählen und zu jedem eine bis drei Fragen mit je drei Antworten schreiben. Gespeicherte Fotos bleiben im Browser, auch nach dem Neuladen.
-2. Auf dem Laptop oder Fernseher **Spielleitung öffnen** und den QR-Code zeigen. Die anderen scannen ihn oder geben den achtstelligen Raumcode ein. Sie brauchen nur einen Namen. Ein fertiges Album wird beim Beitritt direkt übertragen. Beginnt mit mindestens zwei verbundenen Spielenden, deren Alben bereit sind.
+1. Auf jedem Handy **Album vorbereiten**. Alte Fotos auswählen und zu jedem eine bis drei Fragen mit je drei Antworten schreiben. Wer keine Fotos hat, rät einfach mit. Gespeicherte Fotos bleiben im Browser, auch nach dem Neuladen.
+2. Auf dem Laptop oder Fernseher **Spielleitung öffnen** und den QR-Code zeigen. Die anderen scannen ihn oder geben den achtstelligen Raumcode ein. Sie brauchen nur einen Namen. Ein fertiges Album wird beim Beitritt direkt übertragen. Startet, sobald mindestens zwei Personen verbunden sind und insgesamt mindestens ein Foto im Spiel ist.
 3. Die Spielleitung löst nach dem Raten auf. Wer richtig liegt, erhält einen Punkt. Wer das Foto mitgebracht hat, setzt bei seinen eigenen Fragen aus. Nach der letzten Frage zu einem Foto kann die Spielleitung die Erzählzeit starten, pausieren, um 30 Sekunden verlängern oder überspringen. Am Ende erscheint der Punktestand.
 
 Verwendet möglichst dasselbe WLAN und lasst den Tab der Spielleitung geöffnet. Bei einem Neuladen kann derselbe Browser das Spiel fortsetzen; die Handys verbinden sich automatisch erneut. Ein anderer Browser oder ein anderes Gerät übernimmt die Spielleitung nicht. Löschen der Website-Daten entfernt auch gespeicherte Alben und Spiele. Nutzt daher keinen privaten Tab.

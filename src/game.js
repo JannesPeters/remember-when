@@ -1,4 +1,4 @@
-export const MIN_PHOTOS = 10
+export const MIN_PHOTOS = 1
 export const MAX_PHOTOS = 40
 export const MAX_IMAGE = 500_000
 export const STORY_MS = 60_000
@@ -40,8 +40,8 @@ export function transition(game, action, now = Date.now(), random = Math.random)
     }
     case 'start': {
       if (game.phase !== 'lobby') break
-      const players = game.players.filter(p => p.deckId)
-      if (players.length < 2) break
+      const { players } = game
+      if (players.length < 2 || !players.some(p => p.photos.length)) break
       const photos = players.flatMap(p => p.photos.map(photo => ({
         owner: p.id, photo: photo.id, questions: photo.questions.length,
       })))
@@ -51,7 +51,7 @@ export function transition(game, action, now = Date.now(), random = Math.random)
       }
       const rounds = photos.flatMap(({ owner, photo, questions }) =>
         Array.from({ length: questions }, (_, question) => ({ owner, photo, question })))
-      return { ...game, players, rounds, phase: 'question' }
+      return { ...game, rounds, phase: 'question' }
     }
     case 'answer': {
       if (game.phase !== 'question' || action.index !== game.index || !game.players.some(p => p.id === action.id) ||

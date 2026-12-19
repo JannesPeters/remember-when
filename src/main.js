@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import { createGame, MAX_PHOTOS, MIN_PHOTOS, validPhoto, validQuestion } from './game.js'
+import { createGame, MAX_PHOTOS, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
 import '@fontsource-variable/fredoka'
@@ -48,6 +48,7 @@ const button = (text, run, options = {}) => el('button', {
 }, text)
 const group = (...children) => el('div', { class: 'actions' }, children)
 const panel = (...children) => el('section', { class: 'panel' }, children)
+const photoCount = n => `${n} ${n === 1 ? 'Foto' : 'Fotos'}`
 const pill = text => el('span', { class: 'pill' }, text)
 const label = (name, input) => el('label', { class: 'field' }, el('span', {}, name), input)
 const lead = (eyebrow, heading, text) => el('div', { class: 'lead' },
@@ -157,7 +158,7 @@ function home() {
         note('Alte Fotos, überraschende Antworten und Geschichten, die nur ihr kennt.')),
       el('img', { class: 'hero-art', src: heroArt, alt: '' })),
     el('div', { class: 'cards' },
-      panel(pill('01 · Vorbereiten'), title('h2', 'Deine Fotos'), note('Wähle mindestens 10 Fotos aus und schreibe Fragen dazu. Dein Album bleibt auf diesem Gerät.'),
+      panel(pill('01 · Vorbereiten'), title('h2', 'Deine Fotos'), note('Wähle alte Fotos aus und schreibe Fragen dazu. Ohne eigene Fotos kannst du trotzdem mitraten. Dein Album bleibt auf diesem Gerät.'),
         button('Album vorbereiten', () => go('prep'))),
       panel(pill('02 · Mitspielen'), title('h2', 'Raum beitreten'), note('Hol dir den Raumcode von der Spielleitung und spiel auf deinem Handy mit.'),
         button('Code eingeben', () => go('join'), { secondary: true })),
@@ -174,7 +175,7 @@ function joinForm() {
       label('Raumcode', el('input', { class: 'code-input', name: 'room', required: true, maxlength: 12, value: joinRoom,
         autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', oninput: event => { joinRoom = event.target.value } })),
       el('button', { class: 'primary', disabled: busy }, 'Beitreten')),
-    note(`${album.photos.length} von ${MIN_PHOTOS} benötigten Fotos vorbereitet.`),
+    note(album.photos.length ? `${photoCount(album.photos.length)} vorbereitet.` : 'Keine eigenen Fotos? Kein Problem, du kannst trotzdem mitraten.'),
     button('Zum Fotoalbum', () => go('prep'), { secondary: true }))]
 }
 
@@ -215,8 +216,8 @@ function saveAlbum(photos) {
 function prep() {
   return [lead('Vorbereiten', 'Dein Fotoalbum', 'Schreibe pro Foto ein bis drei Fragen mit je drei Antworten. Deine Familie sieht die Fotos erst im Spiel.'),
     panel(title('h2', `${album.photos.length} vorbereitete Fotos`),
-      note(album.photos.length < MIN_PHOTOS ? `Noch ${MIN_PHOTOS - album.photos.length} bis dein Album spielbereit ist.`
-        : 'Spielbereit! Wenn du beitrittst, wird das Album direkt an die Spielleitung übertragen.'),
+      note(album.photos.length ? 'Wenn du beitrittst, wird das Album direkt an die Spielleitung übertragen.'
+        : 'Noch keine Fotos. Du kannst auch ohne eigene Fotos mitspielen.'),
       el('label', { class: 'upload secondary' }, 'Fotos auswählen', el('input', { type: 'file', accept: 'image/*',
         multiple: true, disabled: busy || album.photos.length >= MAX_PHOTOS, onchange: addFiles })),
       button('Zum Raumcode', () => go('join'), { secondary: true })),
@@ -276,7 +277,8 @@ function scoreTable(players) {
 }
 
 function hostLobby() {
-  const ready = state.players.filter(p => p.count >= MIN_PHOTOS && online.has(p.id)).length
+  const ready = state.players.filter(p => online.has(p.id)).length
+  const photos = state.players.reduce((sum, p) => sum + p.count, 0)
   return [lead('Spielleitung · Lobby', 'Hereinspaziert!', 'Scannt den QR-Code oder gebt den Raumcode auf eurem Handy ein.'),
     el('div', { class: 'lobby' },
       panel(el('div', { class: 'invite' },
@@ -288,10 +290,11 @@ function hostLobby() {
           }, 'Der Link konnte nicht kopiert werden. Nutze den QR-Code oder Raumcode.'), { secondary: true })))),
       panel(title('h2', 'Wer spielt mit?'),
         state.players.length ? el('ul', { class: 'roster' }, state.players.map(p => el('li', {},
-          el('strong', {}, p.name), pill(!online.has(p.id) ? 'Nicht verbunden' : p.count >= MIN_PHOTOS ? 'Bereit' : 'Album fehlt'))))
+          el('strong', {}, p.name), pill(!online.has(p.id) ? 'Nicht verbunden' : p.count ? photoCount(p.count) : 'Ohne Fotos'))))
           : note('Noch ist niemand im Raum.'),
-        button('Spiel starten', () => host.dispatch('start'), { disabled: ready < 2 }),
-        note('Mindestens zwei verbundene Personen mit Album werden zum Start benötigt.')))]
+        button('Spiel starten', () => host.dispatch('start'), { disabled: ready < 2 || !photos }),
+        ready >= 2 && !photos ? el('p', { class: 'notice' }, 'Noch keine Fotos im Spiel. Mindestens eine Person braucht ein Album mit Fotos.')
+          : note(`${photoCount(photos)} im Spiel. Zum Start braucht ihr mindestens zwei Personen und ein Foto.`)))]
 }
 
 function roundView(isHost) {
@@ -350,12 +353,11 @@ function gameView(isHost) {
   if (state.phase !== 'lobby') return roundView(isHost)
   if (isHost) return hostLobby()
   const ready = state.deckId === album.id
+  const empty = !album.photos.length
   return [lead('Mitspielen · Lobby', 'Du bist im Raum!', ready
-    ? 'Dein Album ist da. Gleich geht es los.' : 'Zum Mitspielen brauchst du ein Album mit mindestens zehn Fotos.'),
-  panel(title('h2', 'Dein Spielalbum'), note(`${album.photos.length} Fotos vorbereitet.`),
-    ready ? pill('Bereit') : album.photos.length < MIN_PHOTOS
-      ? button('Album vorbereiten', () => leave('prep'), { disabled: busy })
-      : note('Dein Album wird direkt an die Spielleitung übertragen.'),
+    ? 'Dein Album ist da. Gleich geht es los.' : empty ? 'Du rätst ohne eigene Fotos mit. Gleich geht es los.' : 'Dein Album wird geteilt …'),
+  panel(title('h2', 'Dein Spielalbum'), note(empty ? 'Keine eigenen Fotos.' : `${photoCount(album.photos.length)} vorbereitet.`),
+    ready || empty ? pill('Bereit') : note('Dein Album wird direkt an die Spielleitung übertragen.'),
     button('Raum verlassen', () => leave('join'), { secondary: true, disabled: busy }))]
 }
 

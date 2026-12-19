@@ -86,7 +86,11 @@ try {
   await Promise.all(players.map(prepare))
   await shot(players[0], 'phone-album')
   await Promise.all(players.map((tab, i) => join(tab, code, ['Fuchs', 'Eule'][i], i === 0 ? `${app}?raum=${code}` : null)))
-  assert.equal(await host.getByText('Bereit', { exact: true }).count(), 2)
+  const guest = await page({ width: 390, height: 844 })
+  await join(guest, code, 'Elch', `${app}?raum=${code}`)
+  await visible(guest, 'Du rätst ohne eigene Fotos mit. Gleich geht es los.')
+  await visible(host, 'Ohne Fotos')
+  assert.equal(await host.getByText('10 Fotos', { exact: true }).count(), 2)
   await shot(host, 'host-lobby')
   await button(host, 'Spiel starten').click()
   await visible(host, 'Frage 1 von 20')
@@ -101,7 +105,9 @@ try {
   await shot(host, 'host-question')
   await shot(guesser, 'phone-question')
   await guesser.getByRole('button', { name: /In den Bergen/ }).click()
-  await visible(host, '1 von 1 haben geantwortet.')
+  await visible(host, '1 von 2 haben geantwortet.')
+  await guest.getByRole('button', { name: /Am Meer/ }).click()
+  await visible(host, '2 von 2 haben geantwortet.')
   await guesser.reload()
   await visible(guesser, 'Deine Wahl', 45_000)
   await button(host, 'Antwort auflösen').click()
@@ -133,14 +139,14 @@ try {
     await button(host, 'Antwort auflösen').click()
     await button(host, 'Erzählzeit überspringen').click()
   }
-  for (const tab of [host, ...players]) {
+  for (const tab of [host, ...players, guest]) {
     await visible(tab, 'Endstand')
     await visible(tab, '1 Punkt')
   }
   await shot(host, 'host-final-scores')
   await shot(players[0], 'phone-final-scores')
   assert.deepEqual(errors, [])
-  console.log('Host and two phones completed all 20 rounds, including phone/host reload recovery.')
+  console.log('Host, two phones with albums and one without completed all 20 rounds, including phone/host reload recovery.')
 } finally {
   await browser.close()
 }
