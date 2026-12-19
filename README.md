@@ -19,7 +19,7 @@ npm test
 npm run build
 ```
 
-Der Browser-Test nutzt die laufende lokale App, drei getrennte Chrome-Browserkontexte und den öffentlichen Verbindungsdienst. Startet die App auf `127.0.0.1:5173` und führt `CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm run test:browser` aus (unter Linux den Pfad entsprechend anpassen).
+Der Browser-Test nutzt die laufende lokale App, drei getrennte Chrome-Browserkontexte und den öffentlichen Verbindungsdienst. Startet die App auf `127.0.0.1:5173` und führt `CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm run test:browser` aus (unter Linux den Pfad entsprechend anpassen). Mit `SCREENSHOT_DIR=/ein/ordner` speichert der Test zusätzlich Bildschirmfotos von Spielleitung und Handy.
 
 GitHub Pages benötigt die Quelle **GitHub Actions** unter **Settings → Pages** und einen Plan, der Pages für die Sichtbarkeit des Repos unterstützt. Für den Workflow muss **`CFS_NPMRC`** mit der npm-Konfiguration und einer für CI zugelassenen Berechtigung für den CFS-Feed aus der Lockdatei eingerichtet sein. Keine persönlichen Zugangsdaten hinterlegen. Der Workflow baut nach Änderungen an `main`; alternativ kann `dist/` auf einem statischen HTTPS-Host veröffentlicht werden.
 
