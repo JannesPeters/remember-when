@@ -9,6 +9,8 @@
     "test:browser": "node test/browser.js"
   },
   "dependencies": {
+    "@fontsource-variable/fredoka": "5.2.8",
+    "@fontsource-variable/nunito": "5.2.7",
     "peerjs": "1.5.5",
     "qrcode": "1.5.4"
   },

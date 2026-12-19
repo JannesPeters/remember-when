@@ -2,6 +2,9 @@ import QRCode from 'qrcode'
 import { createGame, MAX_PHOTOS, MIN_PHOTOS, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
+import '@fontsource-variable/fredoka'
+import '@fontsource-variable/nunito'
+import heroArt from './hero.svg'
 import './style.css'
 
 const root = document.querySelector('#app')
@@ -149,8 +152,10 @@ function startHost() {
 function home() {
   return [
     el('section', { class: 'hero' },
-      lead('Das Familienquiz', 'Weißt du noch?', 'Alte Fotos, überraschende Antworten und Geschichten, die nur ihr kennt.'),
-      el('div', { class: 'hero-art', 'aria-hidden': 'true' }, el('span', {}, '♥'))),
+      el('div', { class: 'lead' }, el('p', { class: 'eyebrow' }, '★ Das Familienquiz'),
+        el('h1', {}, 'Weißt du noch', el('em', {}, '?')),
+        note('Alte Fotos, überraschende Antworten und Geschichten, die nur ihr kennt.')),
+      el('img', { class: 'hero-art', src: heroArt, alt: '' })),
     el('div', { class: 'cards' },
       panel(pill('01 · Vorbereiten'), title('h2', 'Deine Fotos'), note('Wähle mindestens 10 Fotos aus und schreibe Fragen dazu. Dein Album bleibt auf diesem Gerät.'),
         button('Album vorbereiten', () => go('prep'))),
@@ -363,7 +368,7 @@ async function openHostAfterFinish() {
 function render() {
   const focus = document.activeElement?.dataset.focus
   root.replaceChildren(el('header', { class: 'site-header' }, el('div', { class: 'header-inner' },
-    el('span', { class: 'brand' }, el('span', { class: 'brand-icon', 'aria-hidden': 'true' }, 'W'), 'Weißt du noch?'),
+    el('span', { class: 'brand' }, el('span', { class: 'brand-icon', 'aria-hidden': 'true' }, '★'), 'Weißt du noch?'),
     ['join', 'prep'].includes(view) && button('Startseite', () => go('home'), { secondary: true }),
     view === 'host' && pill('Spielleitung'),
     view === 'player' && room && pill(`Raum ${room}`))),
