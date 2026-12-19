@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright-core'
+
+const app = process.env.APP_URL ?? 'http://127.0.0.1:5173/'
+const executablePath = process.env.CHROME_PATH
+if (!executablePath) throw new Error('Set CHROME_PATH to an installed Chrome or Chromium executable.')
+
+const browser = await chromium.launch({ executablePath })
+const errors = []
+async function page(viewport) {
+  const context = await browser.newContext({ viewport })
+  const tab = await context.newPage()
+  tab.on('pageerror', error => errors.push(error))
+  return tab
+}
+
+const button = (tab, name) => tab.getByRole('button', { name, exact: true })
+const visible = (tab, text, timeout = 15_000) => tab.getByText(text, { exact: true }).first().waitFor({ timeout })
+
+async function prepare(tab) {
+  await tab.goto(app)
+  await button(tab, 'Album vorbereiten').click()
+  const jpeg = await tab.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1600
+    canvas.height = 1000
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#edc795'
+    ctx.fillRect(0, 0, 1600, 1000)
+    ctx.fillStyle = '#f8e6b0'
+    ctx.beginPath()
+    ctx.arc(1250, 240, 145, 0, Math.PI * 2)
+    ctx.fill()
+    for (const [fill, left, top, right] of [['#786c70', -280, 240, 1600], ['#58716e', 460, 360, 1900]]) {
+      ctx.fillStyle = fill
+      ctx.beginPath()
+      ctx.moveTo(left, 850)
+      ctx.lineTo((left + right) / 2, top)
+      ctx.lineTo(right, 1030)
+      ctx.closePath()
+      ctx.fill()
+    }
+    ctx.fillStyle = '#344e49'
+    ctx.fillRect(0, 820, 1600, 180)
+    return canvas.toDataURL('image/jpeg').split(',')[1]
+  })
+  await tab.locator('input[type=file]').setInputFiles(Array.from({ length: 10 }, (_, i) => ({
+    name: `foto-${i}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(jpeg, 'base64'),
+  })))
+  for (let i = 0; i < 10; i++) {
+    await visible(tab, `Foto ${i + 1} von 10`)
+    await tab.getByLabel('Deine Frage').fill('Wo sind wir in den Ferien gelandet?')
+    for (const [letter, option] of [['A', 'In den Bergen'], ['B', 'Am Meer'], ['C', 'Im Garten']]) {
+      await tab.getByLabel(`Antwort ${letter}`).fill(option)
+    }
+    await button(tab, i < 9 ? 'Speichern und nächstes Foto' : 'Foto speichern').click()
+  }
+  await visible(tab, '10 vorbereitete Fotos')
+  await tab.reload()
+  await button(tab, 'Album vorbereiten').click()
+  await visible(tab, '10 vorbereitete Fotos')
+}
+
+async function join(tab, code, name, invite) {
+  if (invite) await tab.goto(invite)
+  else {
+    await button(tab, 'Zum Raumcode').click()
+    await tab.getByLabel('Raumcode').fill(code)
+  }
+  await tab.getByLabel('Dein Name').fill(name)
+  await button(tab, 'Beitreten').click()
+  await visible(tab, 'Bereit', 60_000)
+}
+
+try {
+  const host = await page({ width: 1440, height: 900 })
+  const players = await Promise.all([page({ width: 390, height: 844 }), page({ width: 390, height: 844 })])
+  await host.goto(app)
+  await button(host, 'Spielleitung öffnen').click()
+  await visible(host, 'Hereinspaziert!')
+  assert.equal(await host.getByAltText('QR-Code zum Beitreten').count(), 1)
+  const code = await host.locator('.room-code').innerText()
+  assert.match(code, /^[A-HJ-NP-Z2-9]{8}$/)
+  await Promise.all(players.map(prepare))
+  await Promise.all(players.map((tab, i) => join(tab, code, ['Fuchs', 'Eule'][i], i === 0 ? `${app}?raum=${code}` : null)))
+  assert.equal(await host.getByText('Bereit', { exact: true }).count(), 2)
+  await button(host, 'Spiel starten').click()
+  await visible(host, 'Frage 1 von 20')
+  await Promise.all(players.map(tab => visible(tab, 'Frage 1 von 20')))
+  assert.equal(await host.getByAltText('Aktuelles Quizfoto').count(), 1)
+  const hasAnswer = await Promise.all(players.map(tab => tab.getByRole('button', { name: /In den Bergen/ }).count()))
+  assert.equal(hasAnswer[0] + hasAnswer[1], 1)
+  const guesser = players[hasAnswer[0] ? 0 : 1]
+  const owner = players[guesser === players[0] ? 1 : 0]
+  assert.equal(await owner.getByRole('button', { name: /In den Bergen/ }).count(), 0)
+  assert.equal(await guesser.locator('img').count(), 0)
+  await guesser.getByRole('button', { name: /In den Bergen/ }).click()
+  await visible(host, '1 von 1 haben geantwortet.')
+  await guesser.reload()
+  await visible(guesser, 'Deine Wahl', 45_000)
+  await button(host, 'Antwort auflösen').click()
+  await visible(host, '1 Punkt')
+  await visible(guesser, 'Richtig')
+  await button(host, 'Erzählzeit starten').click()
+  await button(host, 'Pausieren').click()
+  await visible(guesser, 'Pausiert')
+  const before = await host.getByRole('timer').innerText()
+  const seconds = clock => clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
+  const extended = seconds(before) + 30
+  const expectedClock = `${Math.floor(extended / 60)}:${String(extended % 60).padStart(2, '0')}`
+  await button(host, '+30 Sekunden').click()
+  await visible(host, expectedClock)
+  const after = await host.getByRole('timer').innerText()
+  assert.equal(seconds(after) - seconds(before), 30)
+  await host.reload()
+  await visible(host, 'Pausiert', 45_000)
+  assert.equal(await host.getByRole('timer').innerText(), after)
+  await button(host, 'Fortsetzen').click()
+  await visible(guesser, 'Die Bühne gehört der Geschichte.', 45_000)
+  await button(host, 'Weiter').click()
+
+  for (let i = 2; i <= 20; i++) {
+    await visible(host, `Frage ${i} von 20`)
+    await button(host, 'Antwort auflösen').click()
+    await button(host, 'Erzählzeit überspringen').click()
+  }
+  for (const tab of [host, ...players]) {
+    await visible(tab, 'Endstand')
+    await visible(tab, '1 Punkt')
+  }
+  assert.deepEqual(errors, [])
+  console.log('Host and two phones completed all 20 rounds, including phone/host reload recovery.')
+} finally {
+  await browser.close()
+}

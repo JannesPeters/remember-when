@@ -1,0 +1,53 @@
+name: GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install from CFS
+        env:
+          CFS_NPMRC: ${{ secrets.CFS_NPMRC }}
+        run: |
+          if [ -z "$CFS_NPMRC" ]; then
+            echo "::error::Configure the CFS_NPMRC secret for npm access to the lockfile's CFS feed."
+            exit 1
+          fi
+          umask 077
+          config="$RUNNER_TEMP/cfs.npmrc"
+          trap 'rm -f "$config"' EXIT
+          printf '%s\n' "$CFS_NPMRC" > "$config"
+          NPM_CONFIG_USERCONFIG="$config" npm ci --ignore-scripts --no-audit
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Publish to Pages
+        id: pages
+        uses: actions/deploy-pages@v4

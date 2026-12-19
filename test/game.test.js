@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createGame, snapshot, transition } from '../src/game.js'
+
+const question = { text: 'Wo war das?', options: ['Am Meer', 'Im Wald', 'Zu Hause'], correct: 0 }
+const photos = (double = false) => Array.from({ length: 10 }, (_, i) => ({
+  id: `foto-${i}`, image: 'data:image/jpeg;base64,YQ==', questions: double ? [question, question] : [question],
+}))
+const send = (state, type, data, time = 1000) => transition(state, { type, ...data }, time, () => .9999)
+
+function lobby(double = false) {
+  let game = createGame('ABCDEFGH')
+  for (const id of ['a', 'b', 'c']) game = send(game, 'join', { id, name: id.toUpperCase() })
+  game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: photos(double) })
+  return send(game, 'deck', { id: 'b', deckId: 'b1', photos: photos() })
+}
+
+test('decks must be complete and only ready participants enter the shuffled game', () => {
+  const state = lobby()
+  assert.equal(send(state, 'deck', { id: 'c', deckId: 'bad', photos: photos().slice(1) }), state)
+  assert.equal(send(state, 'deck', { id: 'c', deckId: 'bad', photos: photos().fill(photos()[0]) }), state)
+  const started = send(state, 'start')
+  assert.deepEqual(started.players.map(p => p.id), ['a', 'b'])
+  assert.equal(started.rounds.length, 20)
+  assert.notDeepEqual(transition(state, { type: 'start' }, 1000, () => 0).rounds, started.rounds)
+  assert.equal(send(started, 'deck', { id: 'a', deckId: 'new', photos: photos() }), started)
+})
+
+test('host ignores stale, duplicate, owner and unknown answers and awards exactly once', () => {
+  const started = send(lobby(), 'start')
+  for (const answer of [{ id: 'a', index: 0 }, { id: 'c', index: 0 }, { id: 'b', index: 1 }]) {
+    assert.equal(send(started, 'answer', { choice: 0, ...answer }), started)
+  }
+  const answered = send(started, 'answer', { id: 'b', index: 0, choice: 0 })
+  assert.equal(send(answered, 'answer', { id: 'b', index: 0, choice: 2 }), answered)
+  const phone = snapshot(answered, 'b')
+  assert.equal(phone.round.choice, 0)
+  assert.equal(phone.round.correct, undefined)
+  assert.equal(phone.round.image, undefined)
+  assert.equal(phone.round.owner, undefined)
+  assert.equal(snapshot(answered).round.image, photos()[0].image)
+  const revealed = send(answered, 'reveal')
+  assert.equal(send(revealed, 'reveal'), revealed)
+  assert.equal(snapshot(revealed, 'b').round.owner, 'A')
+  assert.deepEqual(revealed.players.map(p => p.score), [0, 1])
+})
+
+test('multiple questions stay with their photo; paused timer and points survive serialization', () => {
+  let state = send(lobby(true), 'start')
+  state = send(send(state, 'answer', { id: 'b', index: 0, choice: 0 }), 'reveal')
+  assert.equal(send(state, 'story'), state)
+  state = send(send(state, 'next'), 'reveal')
+  state = send(state, 'story')
+  state = send(state, 'pause', {}, 5_000)
+  state = JSON.parse(JSON.stringify(state))
+  assert.deepEqual(state.timer, { deadline: null, remaining: 56_000 })
+  state = send(state, 'extend', {}, 6_000)
+  assert.equal(state.timer.remaining, 86_000)
+  state = send(state, 'resume', {}, 7_000)
+  assert.equal(state.timer.deadline, 93_000)
+  state = send(state, 'extend', {}, 94_000)
+  assert.equal(state.timer.deadline, 124_000)
+  state = send(state, 'next')
+  while (state.phase !== 'final') state = send(send(state, 'reveal'), 'next')
+  assert.equal(state.players.find(p => p.id === 'b').score, 1)
+  assert.equal(snapshot(state, 'a').round, null)
+})
