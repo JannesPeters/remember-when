@@ -19,6 +19,23 @@ const shot = (tab, name) => shots ? tab.screenshot({ path: `${shots}/${name}.png
 const button = (tab, name) => tab.getByRole('button', { name, exact: true })
 const visible = (tab, text, timeout = 15_000) => tab.getByText(text, { exact: true }).first().waitFor({ timeout })
 
+async function fitsTv(tab) {
+  const viewport = tab.viewportSize()
+  for (const [width, height] of [[1920, 1080], [1440, 900], [932, 430], [844, 390]]) {
+    await tab.setViewportSize({ width, height })
+    const clipped = await tab.locator('.tv').evaluate(tv => {
+      const bounds = tv.getBoundingClientRect()
+      return [...tv.querySelectorAll('h1, h2, .stage, li, button, .timer')].find(el => {
+        const rect = el.getBoundingClientRect()
+        return rect.bottom > Math.min(bounds.bottom, innerHeight) + 1 || rect.right > bounds.right + 1 ||
+          rect.top < bounds.top - 1 || rect.left < bounds.left - 1
+      })?.textContent ?? null
+    })
+    assert.equal(clipped, null, `${width}×${height}: clipped ${clipped}`)
+  }
+  await tab.setViewportSize(viewport)
+}
+
 async function prepare(tab) {
   await tab.goto(app)
   await button(tab, 'Album vorbereiten').click()
@@ -105,21 +122,38 @@ try {
   const owner = players[guesser === players[0] ? 1 : 0]
   assert.equal(await owner.getByRole('button', { name: /In den Bergen/ }).count(), 0)
   assert.equal(await guesser.locator('img').count(), 0)
+  await visible(host, '0 von 2 haben geantwortet.')
+  assert.equal(await host.locator('.tv-roster li').filter({ hasText: 'Offen' }).count(), 2)
+  assert.equal(await host.locator('.tv-results').count(), 0)
+  await fitsTv(host)
   await shot(host, 'host-question')
   await shot(guesser, 'phone-question')
   await guesser.getByRole('button', { name: /In den Bergen/ }).click()
   await visible(host, '1 von 2 haben geantwortet.')
+  assert.equal(await host.locator('.tv-roster li').filter({ hasText: 'Offen' }).count(), 1)
+  assert.equal(await host.locator('.tv-roster li').filter({ hasText: 'Geantwortet' }).count(), 1)
   await guesser.reload()
   await visible(guesser, 'Deine Wahl', 45_000)
   await guest.getByRole('button', { name: /Am Meer/ }).click()
   await visible(host, '1 Punkt')
+  await visible(host, '✓ Richtige Antwort')
+  const times = await host.locator('.tv-results time').allTextContents()
+  assert.equal(times.length, 2)
+  assert.ok(times.every(time => /^\d+,\d s$/.test(time)))
   assert.equal(await button(host, 'Antwort auflösen').count(), 0)
+  await host.locator('.tv-board li').first().evaluate(async row => {
+    await Promise.all(row.getAnimations({ subtree: true }).map(animation => animation.finished))
+  })
+  await fitsTv(host)
   await visible(guesser, 'Richtig')
   await shot(host, 'host-reveal')
   await shot(guesser, 'phone-reveal')
   await button(host, 'Erzählzeit starten').click()
   await button(host, 'Pausieren').click()
   await visible(guesser, 'Pausiert')
+  assert.equal(await host.locator('.tv :is(.answers, .tv-results, .tv-board)').count(), 0)
+  assert.equal(await host.getByAltText('Aktuelles Quizfoto').count(), 1)
+  await fitsTv(host)
   await shot(host, 'host-story-paused')
   const before = await host.getByRole('timer').innerText()
   const seconds = clock => clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)

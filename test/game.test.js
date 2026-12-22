@@ -52,6 +52,23 @@ test('host ignores stale, duplicate, owner and unknown answers and awards exactl
   assert.deepEqual(revealed.players.map(p => p.score), [0, 1, 0])
 })
 
+test('only the host reveal exposes accepted choices and elapsed host time', () => {
+  const started = send(lobby(), 'start', {}, 2_000)
+  let state = send(started, 'answer', { id: 'b', index: 0, choice: 1 }, 3_250)
+  state = send(state, 'answer', { id: 'b', index: 0, choice: 0 }, 3_400)
+  assert.equal(snapshot(state).round.ownerId, 'a')
+  assert.deepEqual(snapshot(state).round.answeredBy, ['b'])
+  assert.equal(snapshot(state).round.results, undefined)
+  assert.equal(snapshot(state, 'c').round.ownerId, undefined)
+  assert.equal(snapshot(state, 'c').round.choice, undefined)
+  state = send(state, 'reveal', {}, 4_000)
+  assert.deepEqual(snapshot(state).round.results, [{ playerId: 'b', choice: 1, ms: 1_250 }])
+  assert.equal(snapshot(state, 'c').round.results, undefined)
+  assert.equal(snapshot(send(state, 'story')).round.results, undefined)
+  state = send(send(state, 'next', {}, 5_000), 'answer', { id: 'c', index: 1, choice: 0 }, 5_700)
+  assert.deepEqual(snapshot(send(state, 'reveal')).round.results, [{ playerId: 'c', choice: 0, ms: 700 }])
+})
+
 test('multiple questions stay with their photo; paused timer and points survive serialization', () => {
   let state = send(lobby(true), 'start')
   state = send(send(state, 'answer', { id: 'b', index: 0, choice: 0 }), 'reveal')
