@@ -27,13 +27,16 @@ export function validPhoto(photo) {
     photo.questions.length <= 3 && photo.questions.every(validQuestion)
 }
 
+export const AVATARS = ['🦊', '🐻', '🐼', '🐨', '🐸', '🦉', '🐧', '🦄', '🐷', '🐱', '🐶', '🦁', '🎅', '⛄', '🦌', '🧝']
+
 const round = game => game.rounds[game.index]
 
 export function transition(game, action, now = Date.now(), random = Math.random) {
   switch (action.type) {
     case 'join': {
       if (game.phase !== 'lobby' || game.players.length >= 16 || game.players.some(p => p.id === action.id)) break
-      return { ...game, players: [...game.players, { id: action.id, name: action.name, photos: [], deckId: null, score: 0 }] }
+      return { ...game, players: [...game.players, { id: action.id, name: action.name,
+        avatar: AVATARS.includes(action.avatar) ? action.avatar : AVATARS[game.players.length % AVATARS.length], photos: [], deckId: null, score: 0 }] }
     }
     case 'deck': {
       if (game.phase !== 'lobby' || !game.players.some(p => p.id === action.id) ||
@@ -136,14 +139,14 @@ export function snapshot(game, id = null) {
   return {
     room: game.room, phase: game.phase, index: game.index, total: game.rounds.length, timer: game.timer, hostTime: Date.now(),
     storyMs: game.storyMs ?? STORY_MS,
-    players: game.players.map(({ id, name, score, photos }) => ({ id, name, score, count: photos.length })),
+    players: game.players.map(({ id, name, avatar, score, photos }) => ({ id, name, avatar, score, count: photos.length })),
     deckId: game.players.find(p => p.id === id)?.deckId,
     round: current && {
       text: current.question.text, options: current.question.options,
-      answered: Object.keys(game.answers).length, eligible: game.players.length - 1,
+      answered: Object.keys(game.answers).length, answeredBy: Object.keys(game.answers), eligible: game.players.length - 1,
       own: id === current.player.id, choice: game.answers[id],
       ...(id === null ? { image: current.photo.image } : {}),
-      ...(disclosed ? { correct: current.question.correct, owner: current.player.name } : {}),
+      ...(disclosed ? { correct: current.question.correct, owner: current.player.name, ownerAvatar: current.player.avatar } : {}),
       lastOfPhoto: lastQuestionOfPhoto(game),
     },
     ...(game.phase === 'final' ? { finale: finale(game, id === null) } : {}),

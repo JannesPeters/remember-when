@@ -22,6 +22,7 @@
   display: grid; place-items: center; flex: none; width: clamp(2rem, 9vh, 5.5rem); aspect-ratio: 1; border-radius: 50%;
   background: var(--a, var(--red)); color: white; font: 700 clamp(1rem, 4vh, 2.6rem)/1 var(--display); box-shadow: 0 .2rem 0 #0003;
 }
+.avatar.emoji { background: #fff; font-family: inherit; font-size: clamp(1.2rem, 5.5vh, 3.4rem); }
 .place .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 clamp(.9rem, 2.6vh, 1.7rem)/1.15 var(--display); }
 .place .pts { font-weight: 850; color: var(--green-dark); font-size: clamp(.75rem, 2vh, 1.2rem); }
 .bar {

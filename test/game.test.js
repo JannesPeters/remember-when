@@ -105,3 +105,9 @@ test('a question is ready to close once every connected non-owner has answered',
   assert.equal(revealed.phase, 'reveal')
   assert.equal(everyoneAnswered(revealed, all), false)
 })
+
+test('players keep a valid avatar and fall back for unknown ones', () => {
+  let game = send(createGame('ABCDEFGH'), 'join', { id: 'a', name: 'Anna', avatar: '🦄' })
+  game = send(game, 'join', { id: 'b', name: 'Ben', avatar: '<img>' })
+  assert.deepEqual(snapshot(game).players.map(p => p.avatar), ['🦄', '🐻'])
+})

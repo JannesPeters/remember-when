@@ -325,3 +325,15 @@ a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
   .host-mode .scores li { padding: .1rem 0; font-size: .85rem; border-bottom-width: 1px; }
   .host-mode .scores strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+
+.face { display: inline-block; margin-right: .3em; font-size: 1.15em; line-height: 1; vertical-align: -.08em; }
+.avatar-pick { border: 0; padding: 0; margin: 0; min-width: 0; }
+.avatar-pick legend { padding: 0; margin-bottom: .35rem; font-weight: 800; }
+.avatar-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .3rem; }
+.avatar-grid button {
+  aspect-ratio: 1; min-height: 2.4rem; padding: 0; border: 2px solid transparent; border-radius: .8rem;
+  background: #0000000d; font-size: clamp(1.3rem, 5.5vw, 1.7rem); line-height: 1; cursor: pointer;
+}
+.avatar-grid button.active { border-color: var(--red); background: #fff; box-shadow: 0 .15rem 0 #0002; }
+.answered { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem .4rem; }
+.answered .face { margin: 0; font-size: 1.5rem; }

@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import { createGame, MAX_PHOTOS, STORY_OPTIONS, validPhoto, validQuestion } from './game.js'
+import { AVATARS, createGame, MAX_PHOTOS, STORY_OPTIONS, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { DEMO_PHONE, demoGame } from './demo.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
@@ -28,6 +28,8 @@ let drafts = []
 let editing = 0
 let joinName = ''
 let joinRoom = ''
+let joinAvatar = null
+const face = (avatar, label) => avatar && el('span', { class: 'face', ...(label ? { title: label } : { 'aria-hidden': 'true' }) }, avatar)
 let demo = null
 
 function el(tag, attrs = {}, ...children) {
@@ -131,7 +133,7 @@ async function join(event) {
     return render()
   }
   await run(async () => {
-    const nextIdentity = { ...identity, [code]: { room: code, id: identity[code]?.id ?? crypto.randomUUID(), name } }
+    const nextIdentity = { ...identity, [code]: { room: code, id: identity[code]?.id ?? crypto.randomUUID(), name, avatar: pickedAvatar() } }
     await save('identities', nextIdentity)
     await save('active', { mode: 'player', room: code })
     identity = nextIdentity
@@ -250,11 +252,20 @@ function home() {
   ]
 }
 
+function pickedAvatar() {
+  return joinAvatar ?? identity[joinRoom]?.avatar ?? Object.values(identity).at(-1)?.avatar ?? AVATARS[0]
+}
+
 function joinForm() {
+  const picked = pickedAvatar()
   return [lead('Mitspielen', 'Komm dazu', 'Den Raumcode findest du auf dem Bildschirm der Spielleitung.'),
     panel(el('form', { onsubmit: join, class: 'form' },
       label('Dein Name', el('input', { name: 'name', required: true, maxlength: 30, autocomplete: 'given-name',
         value: joinName || identity[joinRoom]?.name || '', oninput: event => { joinName = event.target.value } })),
+      el('fieldset', { class: 'avatar-pick' }, el('legend', {}, 'Dein Avatar'),
+        el('div', { class: 'avatar-grid' }, AVATARS.map(a => el('button', { type: 'button', class: a === picked ? 'active' : null,
+          'aria-pressed': String(a === picked), 'aria-label': `Avatar ${a}`, 'data-focus': `avatar-${a}`,
+          onclick: () => { joinAvatar = a; render() } }, a)))),
       label('Raumcode', el('input', { class: 'code-input', name: 'room', required: true, maxlength: 12, value: joinRoom,
         autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', oninput: event => { joinRoom = event.target.value } })),
       el('button', { class: 'primary', disabled: busy }, 'Beitreten')),
@@ -357,7 +368,7 @@ function scoreTable(players) {
   const sorted = [...players].sort((a, b) => b.score - a.score)
   return el('ol', { class: 'scores' }, sorted.map(p => el('li', {},
     el('span', { class: 'rank' }, String(sorted.findIndex(x => x.score === p.score) + 1)),
-    el('strong', {}, p.name), el('span', { class: 'points' }, `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}`))))
+    el('strong', {}, face(p.avatar), p.name), el('span', { class: 'points' }, `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}`))))
 }
 
 function hostLobby() {
@@ -376,7 +387,7 @@ function hostLobby() {
           }, 'Der Link konnte nicht kopiert werden. Nutze den QR-Code oder Raumcode.'), { secondary: true })))),
       panel(title('h2', 'Wer spielt mit?'),
         state.players.length ? el('ul', { class: 'roster' }, state.players.map(p => el('li', {},
-          el('strong', {}, p.name), pill(!online.has(p.id) ? 'Nicht verbunden' : p.count ? photoCount(p.count) : 'Ohne Fotos'))))
+          el('strong', {}, face(p.avatar), p.name), pill(!online.has(p.id) ? 'Nicht verbunden' : p.count ? photoCount(p.count) : 'Ohne Fotos'))))
           : note('Noch ist niemand im Raum.'),
         el('div', { class: 'story-length', role: 'group', 'aria-label': 'Erzählzeit pro Foto' },
           el('span', {}, 'Erzählzeit'),
@@ -414,22 +425,23 @@ function roundView(isHost) {
         { secondary: true, disabled: remaining === 0 && state.timer.deadline !== null }),
       button('+30 Sekunden', () => host.dispatch('extend'), { secondary: true }),
       button('Weiter', () => host.dispatch('next')))
-  const story = phase === 'story' && el('div', { class: 'story' }, title('h2', `${r.owner} erzählt`),
+  const story = phase === 'story' && el('div', { class: 'story' }, title('h2', [face(r.ownerAvatar), `${r.owner} erzählt`]),
     el('p', { class: 'timer', 'data-timer': true, role: 'timer' }, formatTimer(remaining)),
     note(state.timer.deadline === null ? 'Pausiert' : 'Die Bühne gehört der Geschichte.'))
   if (isHost) return [el('div', { class: `tv phase-${phase}` },
     el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }),
       el('div', { class: 'stage-top' }, el('p', { class: 'eyebrow' }, `Frage ${state.index + 1} von ${state.total}`),
         title('h1', r.text), options),
-      revealed && el('figcaption', {}, `Dieses Foto gehört ${r.owner}.`)),
+      revealed && el('figcaption', {}, face(r.ownerAvatar), `Dieses Foto gehört ${r.owner}.`)),
     el('div', { class: 'tv-bar' }, story,
-      phase === 'question' && note(`${r.answered} von ${r.eligible} haben geantwortet.`),
+      phase === 'question' && el('div', { class: 'answered' }, note(`${r.answered} von ${r.eligible} haben geantwortet.`),
+        state.players.filter(p => r.answeredBy.includes(p.id)).map(p => face(p.avatar, p.name))),
       controls,
       revealed && el('div', { class: 'score-strip' }, el('span', { class: 'eyebrow' }, 'Punkte'), scoreTable(state.players))))]
   return [el('div', { class: `round phase-${phase}` },
     panel(lead(`Frage ${state.index + 1} von ${state.total}`, r.text),
       story,
-      !isHost && revealed && phase !== 'story' && pill(`Foto von ${r.owner}`),
+      !isHost && revealed && phase !== 'story' && pill(`Foto von ${r.ownerAvatar ? `${r.ownerAvatar} ` : ''}${r.owner}`),
       !isHost && r.own && !revealed && note('Das ist dein Foto. Du setzt bei dieser Frage aus.'),
       options,
       phase === 'question' && note(`${r.answered} von ${r.eligible} haben geantwortet.`),

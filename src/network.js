@@ -70,7 +70,7 @@ export function hostGame(initial, onState, onStatus) {
       if (msg.type === 'heartbeat') return reply('heartbeat')
       if (msg.type === 'join' && !client.id && isId(msg.id) &&
           typeof msg.name === 'string' && msg.name.trim() && msg.name.length <= 30) {
-        if (!game.players.some(p => p.id === msg.id)) await apply({ type: 'join', id: msg.id, name: msg.name.trim() })
+        if (!game.players.some(p => p.id === msg.id)) await apply({ type: 'join', id: msg.id, name: msg.name.trim(), avatar: msg.avatar })
         if (!game.players.some(p => p.id === msg.id)) {
           client.denied = true
           return reply('denied', { text: 'Das Spiel läuft bereits oder der Raum ist voll.' })
@@ -162,7 +162,7 @@ export function hostGame(initial, onState, onStatus) {
   }
 }
 
-export function joinGame({ room, id, name, album, onState, onStatus }) {
+export function joinGame({ room, id, name, avatar, album, onState, onStatus }) {
   let peer
   let channel
   let lastSeen = Date.now()
@@ -184,7 +184,7 @@ export function joinGame({ room, id, name, album, onState, onStatus }) {
       connection.close()
       if (!stopped && !denied) onStatus('Verbindung zur Spielleitung wird gesucht …')
     }
-    connection.on('open', () => send(connection, { type: 'join', id, name }))
+    connection.on('open', () => send(connection, { type: 'join', id, name, avatar }))
     connection.on('close', fail)
     connection.on('error', error => {
       console.error(error)

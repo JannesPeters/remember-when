@@ -4,27 +4,27 @@ export const DEMO_PHONE = 'demo-oma'
 
 const ask = (text, options, correct = 0) => ({ text, options, correct })
 const players = [
-  { id: 'demo-oma', name: 'Oma', photos: [
+  { id: 'demo-oma', name: 'Oma', avatar: '🦉', photos: [
     ['beach', ask('Wo haben wir diesen Sommer verbracht?', ['An der Ostsee', 'Am Gardasee', 'Auf Mallorca'])],
     ['cake', ask('Welcher Geburtstag wurde hier gefeiert?', ['Opas 70.', 'Lenas 10.', 'Omas 60.'], 2)],
   ] },
-  { id: 'demo-opa', name: 'Opa', photos: [
+  { id: 'demo-opa', name: 'Opa', avatar: '🐻', photos: [
     ['mountain', ask('Wer ist bei dieser Wanderung zuerst oben angekommen?', ['Opa', 'Der Hund', 'Lena'], 1)],
     ['snow', ask('In welchem Winter lag so viel Schnee?', ['1987', '2010', '1999'])],
   ] },
-  { id: 'demo-lena', name: 'Lena', photos: [
+  { id: 'demo-lena', name: 'Lena', avatar: '🦄', photos: [
     ['tree', ask('Was war an diesem Weihnachten anders?', ['Der Baum fiel um', 'Es gab Fondue', 'Wir waren im Urlaub'])],
     ['garden', ask('Was ist aus diesem Beet geworden?', ['Kürbisse', 'Ein Teich', 'Ein Fußballtor'], 1)],
   ] },
-  { id: 'demo-mama', name: 'Mama', photos: [
+  { id: 'demo-mama', name: 'Mama', avatar: '🦊', photos: [
     ['tent', ask('Was ist in dieser Campingnacht passiert?', ['Das Zelt ist weggeflogen', 'Ein Igel kam zu Besuch', 'Es hat geschneit'], 1)],
     ['balloons', ask('Wofür waren die vielen Luftballons?', ['Hochzeit', 'Einschulung', 'Silvester'])],
   ] },
-  { id: 'demo-papa', name: 'Papa', photos: [
+  { id: 'demo-papa', name: 'Papa', avatar: '🐧', photos: [
     ['boat', ask('Wie hieß unser Leihboot?', ['Möwe', 'Seestern', 'Flotte Lotte'], 2)],
     ['pizza', ask('Wer hat diese Pizza gebacken?', ['Papa', 'Onkel Ben', 'Lena'], 1)],
   ] },
-  { id: 'demo-ben', name: 'Onkel Ben', photos: [
+  { id: 'demo-ben', name: 'Onkel Ben', avatar: '🎅', photos: [
     ['bike', ask('Wohin ging die große Radtour?', ['Zum Bodensee', 'Nach Holland', 'Zur Oma'], 1)],
     ['night', ask('Welches Jahr begrüßen wir hier?', ['2000', '2015', '1995'])],
   ] },
@@ -151,7 +151,7 @@ export function demoGame(onState) {
   }
 
   for (const p of players) {
-    game = transition(game, { type: 'join', id: p.id, name: p.name })
+    game = transition(game, { type: 'join', id: p.id, name: p.name, avatar: p.avatar })
     game = transition(game, { type: 'deck', id: p.id, deckId: `${p.id}-deck`, photos: p.photos.map(([scene, question], i) => ({
       id: `${p.id}-${i}`, image: draw(scene), questions: [question],
     })) })

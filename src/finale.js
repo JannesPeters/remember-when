@@ -7,7 +7,7 @@ let startedAt = null
 const points = n => `${n} ${n === 1 ? 'Punkt' : 'Punkte'}`
 
 // Animated end screen. Animations are offset by the time already elapsed, so re-renders don't restart them.
-export function finaleView(el, state, isHost, actions, avatar = p => el('span', { class: 'avatar', style: `--a:${AVATAR[state.players.indexOf(p) % AVATAR.length]}` }, p.name.trim()[0]?.toUpperCase() ?? '?')) {
+export function finaleView(el, state, isHost, actions, avatar = p => p.avatar ? el('span', { class: 'avatar emoji' }, p.avatar) : el('span', { class: 'avatar', style: `--a:${AVATAR[state.players.indexOf(p) % AVATAR.length]}` }, p.name.trim()[0]?.toUpperCase() ?? '?')) {
   startedAt ??= performance.now()
   const elapsed = Math.round(performance.now() - startedAt)
   const sorted = [...state.players].sort((a, b) => b.score - a.score)
@@ -37,7 +37,7 @@ export function finaleView(el, state, isHost, actions, avatar = p => el('span', 
           f.image && el('img', { class: 'thumb', src: f.image, alt: '' }))))),
     el('div', { class: 'finale-foot' },
       rest.length > 0 && el('ol', { class: 'others', 'aria-label': 'Weitere Plätze' }, rest.map(p => el('li', {},
-        el('span', { class: 'rank' }, String(rank(p))), el('strong', {}, p.name), el('span', {}, points(p.score))))),
+        el('span', { class: 'rank' }, String(rank(p))), el('strong', {}, p.avatar ? `${p.avatar} ${p.name}` : p.name), el('span', {}, points(p.score))))),
       actions))
 }
 
