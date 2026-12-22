@@ -35,6 +35,8 @@ jobs:
           NPM_CONFIG_USERCONFIG="$config" npm ci --ignore-scripts --no-audit
       - run: npm test
       - run: npm run build
+        env:
+          VITE_GUEST_PACK: ${{ secrets.GUEST_PACK_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

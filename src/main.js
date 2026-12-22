@@ -3,6 +3,7 @@ import { AVATARS, cleanQuestion, createGame, HARD_BONUS, HARD_PENALTY, INTRO_MS,
   STORY_OPTIONS, TRUE_FALSE, oneQuestion, validMarks, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { DEMO_PHONE, demoGame } from './demo.js'
+import { GUEST_ENABLED, isPreview, loadGuest } from './guest.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
 import '@fontsource-variable/fredoka'
 import '@fontsource-variable/nunito'
@@ -35,6 +36,7 @@ const face = (avatar, label) => avatar && el('span', { class: 'face', ...(label 
 let demo = null
 let animatedReveal
 let introTimer
+let stageVideo = null
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag)
@@ -138,7 +140,10 @@ async function openHost(game, creating = false) {
   history.replaceState(null, '', current)
   view = 'host'
   status = 'Raum wird geöffnet …'
-  host = hostGame(game, receive, setStatus)
+  const session = host = hostGame(game, receive, setStatus)
+  if (GUEST_ENABLED && game.phase === 'lobby') {
+    loadGuest().then(guest => guest && host === session && session.dispatch('guest', { guest })).catch(console.error)
+  }
 }
 
 function openPlayer(info) {
@@ -246,8 +251,11 @@ async function applyRoute() {
   } else if (next.name === 'demo') {
     if (!demo) {
       status = ''
-      demo = demoGame(receive)
+      const session = demo = demoGame(receive)
       host = connection = demo
+      if (await isPreview(next.code)) {
+        loadGuest().then(guest => guest && demo === session && session.dispatch('guest', { guest })).catch(console.error)
+      }
     }
     const phone = next.code === 'PHONE' || hash === '#/demo/phone'
     view = phone ? 'player' : 'host'
@@ -626,7 +634,9 @@ function animateTvLeaderboard() {
 function tvRoundView({ phase, round: r, players, index, total }, options, story, controls, result) {
   const ribbon = phase !== 'story' && (r.double ? el('span', { class: 'mark double stage-ribbon' }, '2× Punkte')
     : r.hard && el('span', { class: 'mark hard stage-ribbon' }, '🔥 Extra schwer'))
-  const stage = caption => el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }), ribbon,
+  const video = r.video && phase !== 'question' ? storyVideo(r.video) : null
+  const stage = caption => el('figure', { class: 'stage' },
+    phase === 'story' && video ? video : el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }), ribbon,
     caption && el('figcaption', {}, face(r.ownerAvatar), caption), phase === 'story' && backButton())
   const frame = phase === 'story' ? '' : r.double ? ' tv-double' : r.hard ? ' tv-hard' : ''
   const screen = (...children) => [el('div', { class: `tv phase-${phase}${players.length > 8 ? ' tv-dense' : ''}${frame}` }, children),
@@ -668,7 +678,7 @@ function tvRoundView({ phase, round: r, players, index, total }, options, story,
 
 function hostLobby() {
   const ready = state.players.filter(p => online.has(p.id)).length
-  const photos = state.players.reduce((sum, p) => sum + p.count, 0)
+  const photos = state.players.reduce((sum, p) => sum + p.count, 0) + (state.guestCount ?? 0)
   return [lead(demo ? 'Demo · Lobby' : 'Spielleitung · Lobby', 'Hereinspaziert!', demo
     ? 'Oma, Opa, Lena, Mama, Papa und Onkel Ben sind mit Beispielfotos da und antworten von selbst. Über „Handy-Ansicht“ siehst du Omas Handy.'
     : 'Scannt den QR-Code oder gebt den Raumcode auf eurem Handy ein.'),
@@ -694,6 +704,36 @@ function hostLobby() {
         button('Spiel starten', () => host.dispatch('start'), { disabled: ready < 2 || !photos }),
         ready >= 2 && !photos ? el('p', { class: 'notice' }, 'Noch keine Fotos im Spiel. Mindestens eine Person braucht ein Album mit Fotos.')
           : note(`${photoCount(photos)} im Spiel. Zum Start braucht ihr mindestens zwei Personen und ein Foto.`)))]
+}
+
+function storyVideo(src) {
+  if (stageVideo?.dataset.src !== src) {
+    stageVideo?.pause()
+    stageVideo = el('video', { src, 'data-src': src, preload: 'auto', playsinline: true, class: 'story-video' })
+  }
+  return stageVideo
+}
+
+function playVideo() {
+  const video = stageVideo
+  video?.play().catch(() => {
+    video.muted = true
+    return video.play()
+  }).catch(console.error)
+}
+
+// The TV's video follows the host-authoritative story timer: it plays only while the timer runs.
+function syncVideo() {
+  if (!stageVideo) return
+  const r = view === 'host' && state?.round
+  if (r?.video !== stageVideo.dataset.src) {
+    stageVideo.pause()
+    stageVideo = null
+    return
+  }
+  const running = state.phase === 'story' && state.timer.deadline !== null && state.timer.deadline > Date.now() + clockOffset
+  if (!running) stageVideo.pause()
+  else if (stageVideo.paused && !stageVideo.ended) playVideo()
 }
 
 function roundView(isHost) {
@@ -739,10 +779,17 @@ function roundView(isHost) {
   const controls = !isHost ? null : phase === 'question'
     ? group(button('Antwort auflösen', () => host.dispatch('reveal')))
     : phase === 'reveal'
-      ? group(button(r.lastOfPhoto ? 'Erzählzeit starten' : 'Nächste Frage', () => host.dispatch(r.lastOfPhoto ? 'story' : 'next')),
+      ? group(button(r.lastOfPhoto ? 'Erzählzeit starten' : 'Nächste Frage', () => {
+        if (r.lastOfPhoto) playVideo()
+        host.dispatch(r.lastOfPhoto ? 'story' : 'next')
+      }),
         r.lastOfPhoto && button('Erzählzeit überspringen', () => host.dispatch('next'), { secondary: true }))
       : group(button(state.timer.deadline === null ? 'Fortsetzen' : 'Pausieren',
-        () => host.dispatch(state.timer.deadline === null ? 'resume' : 'pause'),
+        () => {
+          if (state.timer.deadline === null) playVideo()
+          else stageVideo?.pause()
+          host.dispatch(state.timer.deadline === null ? 'resume' : 'pause')
+        },
         { secondary: true, disabled: remaining === 0 && state.timer.deadline !== null }),
       button('+30 Sekunden', () => host.dispatch('extend'), { secondary: true }),
       button('Weiter', () => host.dispatch('next')))
@@ -824,6 +871,7 @@ function render() {
   clearTimeout(introTimer)
   const intro = introLeft()
   if (intro > 0) introTimer = setTimeout(render, intro + 20)
+  syncVideo()
   if (focus) [...root.querySelectorAll('[data-focus]')].find(node => node.dataset.focus === focus)?.focus({ preventScroll: true })
 }
 
@@ -832,6 +880,7 @@ setInterval(() => {
   const timer = root.querySelector('[data-timer]')
   if (!timer) return
   const now = Date.now() + clockOffset
+  if (state.timer.deadline <= now) syncVideo()
   timer.textContent = formatTimer(Math.max(0, state.timer.deadline - now))
   const pause = root.querySelector('button[data-focus="Pausieren"]')
   if (pause) pause.disabled = state.timer.deadline <= now

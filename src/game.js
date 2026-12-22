@@ -10,6 +10,7 @@ export const REVEAL_DELAY_MS = 1_000
 export const EXTENSION_MS = 30_000
 // 2× and extra hard questions open with a short splash; answers (and answer times) start after it.
 export const INTRO_MS = 1_500
+export const GUEST = 'guest'
 
 export const createGame = room => ({
   room, phase: 'lobby', players: [], rounds: [], index: 0, answers: {}, timer: null, storyMs: STORY_MS,
@@ -93,8 +94,20 @@ export function scoreRound({ mode, correct, answers, double = false, hard = fals
 const answerKey = choice => Array.isArray(choice) ? [...choice].sort((a, b) => a - b).join(',') : choice
 
 export const AVATARS = ['🦊', '🐻', '🐼', '🐨', '🐸', '🦉', '🐧', '🦄', '🐷', '🐱', '🐶', '🦁', '🎅', '⛄', '🦌', '🧝']
+// Guest photos come from a contributor who is not playing: they join the shuffle but not the scoreboard.
+export function validGuest(guest) {
+  return !!guest && typeof guest.name === 'string' && !!guest.name.trim() && guest.name.length <= 30 &&
+    Array.isArray(guest.photos) && guest.photos.length >= MIN_PHOTOS && guest.photos.length <= MAX_PHOTOS &&
+    new Set(guest.photos.map(p => p.id)).size === guest.photos.length &&
+    guest.photos.every(p => validPhoto(p) && p.questions.length === 1 && modeOf(p.questions[0]) !== 'owner' &&
+      typeof p.video === 'string' && /^https?:\/\//.test(p.video) &&
+      Number.isInteger(p.storyMs) && p.storyMs > 0 && p.storyMs <= 600_000)
+}
 
 const round = game => game.rounds[game.index]
+export function contributors(game) {
+  return game.guest ? [...game.players, { ...game.guest, id: GUEST }] : game.players
+}
 
 // Moves askedAt past the intro of a marked question, so the splash never counts as answer time.
 function ask(game, now) {
@@ -122,10 +135,14 @@ export function transition(game, action, now = Date.now(), random = Math.random)
       if (game.phase !== 'lobby' || !STORY_OPTIONS.includes(action.ms)) break
       return { ...game, storyMs: action.ms }
     }
+    case 'guest': {
+      if (game.phase !== 'lobby' || !validGuest(action.guest)) break
+      return { ...game, guest: { name: action.guest.name.trim(), photos: action.guest.photos } }
+    }
     case 'start': {
       if (game.phase !== 'lobby') break
-      const { players } = game
-      if (players.length < 2 || !players.some(p => p.photos.length)) break
+      const players = contributors(game)
+      if (game.players.length < 2 || !players.some(p => p.photos.length)) break
       const photos = players.flatMap(p => p.photos.map(photo => ({
         owner: p.id, photo: photo.id, questions: photo.questions.length,
       })))
@@ -168,7 +185,8 @@ export function transition(game, action, now = Date.now(), random = Math.random)
     }
     case 'story': {
       if (game.phase !== 'reveal' || !lastQuestionOfPhoto(game)) break
-      return { ...game, phase: 'story', storyAt: now, pausedMs: 0, timer: { deadline: now + (game.storyMs ?? STORY_MS), remaining: null } }
+      const ms = currentPhoto(game).photo.storyMs ?? game.storyMs ?? STORY_MS
+      return { ...game, phase: 'story', storyAt: now, pausedMs: 0, timer: { deadline: now + ms, remaining: null } }
     }
     case 'pause': {
       if (game.phase !== 'story' || game.timer.deadline === null || game.timer.deadline <= now) break
@@ -213,7 +231,7 @@ export function everyoneAnswered(game, connected) {
 export function currentPhoto(game) {
   const r = round(game)
   if (!r) return null
-  const player = game.players.find(p => p.id === r.owner)
+  const player = contributors(game).find(p => p.id === r.owner)
   const photo = player.photos.find(p => p.id === r.photo)
   return { player, photo, question: photo.questions[r.question] }
 }
@@ -232,12 +250,14 @@ export function snapshot(game, id = null) {
     storyMs: game.storyMs ?? STORY_MS,
     players: game.players.map(({ id, name, avatar, score, photos }) => ({ id, name, avatar, score, count: photos.length })),
     deckId: game.players.find(p => p.id === id)?.deckId,
+    ...(id === null ? { guestCount: game.guest?.photos.length ?? 0 } : {}),
     round: current && {
       text: current.question.text, mode: modeOf(current.question), options: roundOptions(game, current.question),
       double: !!current.photo.double, hard: !!current.question.hard,
-      answered: Object.keys(game.answers).length, answeredBy: Object.keys(game.answers), eligible: game.players.length - 1,
+      answered: Object.keys(game.answers).length, answeredBy: Object.keys(game.answers),
+      eligible: game.players.length - (current.player.id === GUEST ? 0 : 1),
       own: id === current.player.id, choice: game.answers[id],
-      ...(id === null ? { image: current.photo.image } : {}),
+      ...(id === null ? { image: current.photo.image, video: current.photo.video } : {}),
       ...(game.phase === 'question' ? { askedAt: game.askedAt } : {}),
       ...(id === null && game.phase === 'question' ? { ownerId: current.player.id } : {}),
       ...(id === null && game.phase === 'reveal' ? {

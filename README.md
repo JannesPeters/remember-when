@@ -25,6 +25,17 @@ Der Browser-Test nutzt die laufende lokale App, drei getrennte Chrome-Browserkon
 
 GitHub Pages benötigt die Quelle **GitHub Actions** unter **Settings → Pages** und einen Plan, der Pages für die Sichtbarkeit des Repos unterstützt. Für den Workflow muss **`CFS_NPMRC`** mit der npm-Konfiguration und einer für CI zugelassenen Berechtigung für den CFS-Feed aus der Lockdatei eingerichtet sein. Keine persönlichen Zugangsdaten hinterlegen. Der Workflow baut nach Änderungen an `main`; alternativ kann `dist/` auf einem statischen HTTPS-Host veröffentlicht werden.
 
+## Gastbeiträge (optional)
+
+Fotos mit Fragen und einem kurzen Video von jemandem, der nicht mitspielt. Sie kommen in den normalen Fotostapel, stehen nicht im Punktestand, und alle dürfen raten. In der Erzählzeit spielt nur der Fernseher das Video; die Uhr läuft so lang wie das Video, Pausieren, +30 Sekunden und Weiter gelten wie immer. Die Inhalte liegen nie im Repo, sondern auf einem eigenen statischen Host (Vercel).
+
+1. Einen lokalen Ordner mit Fotos, Videos und einer `gast.json` anlegen: `{ "name": "…", "photos": [{ "image": "foto.jpg", "video": "video.mov", "questions": [{ "text": "…", "options": ["…", "…", "…"], "correct": 0 }] }] }` (genau eine Frage pro Foto, `correct` ist 0, 1 oder 2; auch `mode` `multi` oder `truefalse` wie im Album, aber nicht „Wer hat dieses Foto gemacht?“).
+2. `node scripts/guest-pack.mjs <ordner>` (macOS) verkleinert Fotos und Videos (720p) in den ignorierten Ordner `guest-pack/` und legt `vercel.json` (noindex) und `robots.txt` dazu.
+3. In `guest-pack/`: `gh cfs -- npx vercel deploy --prod`. Danach die ausgegebene Adresse `https://<projekt>.vercel.app/<ordner>/pack.json` als Actions-Secret `GUEST_PACK_URL` speichern (`gh secret set GUEST_PACK_URL`).
+4. Eingeschaltet wird das Ganze über `GUEST_ENABLED` in `src/guest.js` (Standard: aus). Die normale Demo zeigt nie Gastbeiträge.
+
+Die Adresse ist nicht geheim, nur ungelistet: Sie steckt im gebauten JavaScript.
+
 ## Was bleibt privat?
 
 Die Website besteht nur aus statischen Dateien. Die Spielleitung allein verwaltet Fragen, Antworten, Uhr und Punkte. Spielergeräte speichern ihre Alben und ihre lokale Wiederverbindungskennung in IndexedDB. Die Spielleitung speichert ihren Spielstand und die erhaltenen Alben ebenfalls lokal. Fotos gehen verschlüsselt über WebRTC an die Spielleitung; sie werden weder auf GitHub Pages noch beim Verbindungsdienst gespeichert. PeerJS Cloud und STUN helfen beim Verbindungsaufbau; wenn nötig, kann PeerJS den verschlüsselten Verkehr über einen öffentlichen TURN-Relay weiterleiten. Ohne Internet oder bei blockiertem WebRTC kann das Spiel scheitern. Teilt den Raumcode nur mit eurer Runde.
