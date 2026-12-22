@@ -172,7 +172,7 @@ export function pickFacts(facts, seed, count = 4) {
 // Fun facts and photo thumbnails for the final screen, derived from the host's game log.
 export function finale(game, withImages) {
   const photoOf = (owner, photo) => game.players.find(p => p.id === owner)?.photos.find(p => p.id === photo)
-  const facts = pickFacts(candidates(game), game.room ?? '').map(({ icon, title, text, about }) =>
+  const facts = pickFacts(candidates(game), `${game.room}/${game.rounds.map(r => r.photo).join()}`).map(({ icon, title, text, about }) =>
     ({ icon, title, text, image: withImages && about ? photoOf(about.owner, about.photo)?.image : undefined }))
   const shown = [...new Map(game.rounds.map(r => [`${r.owner}/${r.photo}`, r])).values()]
   return {
