@@ -9,7 +9,7 @@
 .finale-main.solo { grid-template-columns: minmax(0, 1fr); }
 .finale-main .panel { min-height: 0; }
 
-.podium-card { display: grid; align-content: end; }
+.finale .podium-card { display: grid; align-content: end; }
 .podium { height: 100%; display: flex; align-items: flex-end; justify-content: center; gap: clamp(.4rem, 1.5vw, 1.2rem); min-height: 0; }
 .place {
   flex: 1; max-width: 14rem; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: clamp(.1rem, .8vh, .5rem);
