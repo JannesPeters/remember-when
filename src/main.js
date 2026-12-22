@@ -388,7 +388,7 @@ function tvLeaderboard(players, results, correct) {
       return el('li', { 'data-previous-index': String(previous.indexOf(p)), 'data-previous-rank': String(oldRank) },
         el('span', { class: 'tv-rank' }, String(rank)),
         el('strong', { title: p.name }, face(p.avatar), p.name),
-        el('span', { class: 'tv-points' }, el('span', {}, points),
+        el('span', { class: 'tv-points' }, el('span', { 'aria-label': points }, String(p.score)),
           gained.has(p.id) && el('small', { class: 'tv-gain', 'aria-label': '1 Punkt hinzugewonnen' }, '+1')))
     })))
 }
