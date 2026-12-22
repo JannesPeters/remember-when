@@ -60,26 +60,43 @@ test('speed, streak, astray and score-race facts appear when the log supports th
   assert.equal(find(tie, 'Kopf an Kopf').text, '3 teilen sich Platz 1')
 })
 
-test('picking keeps one fact per theme, at most two per person, and is stable per room but varies between rooms', () => {
+test('picking leads with one fact per theme and at most two per person, is stable per room but varies between rooms', () => {
   const facts = [
     { theme: 'x', interest: 1, people: ['a'] }, { theme: 'x', interest: 0.9, people: ['b'] },
     { theme: 'y', interest: 0.8, people: ['a'] }, { theme: 'z', interest: 0.8, people: ['a'] },
     { theme: 'w', interest: 0.1, people: [] }, { theme: 'v', interest: 0.1, people: ['c'] },
+    { theme: 'u', interest: 0.05, people: ['a'] },
   ]
-  const picked = pickFacts(facts, 'ROOM1')
-  assert.equal(new Set(picked.map(f => f.theme)).size, picked.length)
-  assert.ok(picked.filter(f => f.people.includes('a')).length <= 2)
-  assert.deepEqual(pickFacts(facts, 'ROOM1'), picked)
-  const rooms = Array.from({ length: 20 }, (_, i) => pickFacts(facts, `R${i}`).map(f => f.theme).join())
+  const lead = pickFacts(facts, 'ROOM1', 4, 4)
+  assert.equal(new Set(lead.map(f => f.theme)).size, lead.length)
+  assert.ok(lead.filter(f => f.people.includes('a')).length <= 2)
+  assert.deepEqual(pickFacts(facts, 'ROOM1', 4, 4), lead)
+  const rooms = Array.from({ length: 20 }, (_, i) => pickFacts(facts, `R${i}`, 4, 4).map(f => f.theme).join())
   assert.ok(new Set(rooms).size > 1)
 })
 
-test('finale shows at most four facts and only real ones with tiny data', () => {
+test('the scrolling list appends the remaining facts after the varied lead, up to eight and three per person', () => {
+  const facts = [
+    { theme: 'x', interest: 1, people: ['a'] }, { theme: 'x', interest: 0.9, people: ['b'] },
+    { theme: 'y', interest: 0.8, people: ['a'] }, { theme: 'z', interest: 0.8, people: ['a'] },
+    { theme: 'w', interest: 0.1, people: [] }, { theme: 'v', interest: 0.1, people: ['c'] },
+    { theme: 'u', interest: 0.05, people: ['a'] },
+  ]
+  const all = pickFacts(facts, 'ROOM1')
+  const lead = pickFacts(facts, 'ROOM1', 4, 4)
+  assert.deepEqual(all.slice(0, lead.length), lead)
+  assert.equal(all.length, 6)
+  assert.equal(all.filter(f => f.people.includes('a')).length, 3)
+  const many = Array.from({ length: 12 }, (_, i) => ({ theme: `t${i}`, interest: 1, people: [] }))
+  assert.equal(pickFacts(many, 'ROOM1').length, 8)
+})
+
+test('finale shows at most eight facts and only real ones with tiny data', () => {
   assert.deepEqual(finale(game(['a', 'b'], []), true).facts, [])
   const log = [1, 2, 3].flatMap(n => [entry('a', { b: 0, c: n === 1 ? 1 : 0 }, { b: 900, c: 2_000 }, n),
     entry('b', { a: 1, c: 1 }, { a: 3_000, c: 2_000 }, n), entry('c', { a: 0, b: 0 }, { a: 1_000, b: 3_000 }, n)])
   const stories = [{ owner: 'a', ms: 30_000 }, { owner: 'b', ms: 12_000 }]
   const { facts } = finale(game(['a', 'b', 'c'], log, stories), true)
-  assert.ok(facts.length >= 3 && facts.length <= 4)
+  assert.ok(facts.length >= 3 && facts.length <= 8)
   assert.ok(facts.every(f => f.icon && f.title && f.text))
 })

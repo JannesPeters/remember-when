@@ -154,19 +154,27 @@ export function candidates(game) {
   return facts
 }
 
-// Picks up to `count` varied facts: one per theme, at most two about the same person, rotated per game.
-export function pickFacts(facts, seed, count = 4) {
+// Leads with up to `count` varied facts (one per theme, at most two about the same person), rotated per game,
+// then appends the remaining facts up to `max` (at most three per person) for the scrolling list.
+export function pickFacts(facts, seed, count = 4, max = 8) {
   const random = seeded(seed)
   const ranked = facts.map(f => ({ f, rank: f.interest + random() * 0.3 })).sort((a, b) => b.rank - a.rank).map(x => x.f)
   const themes = new Set()
   const mentions = new Map()
   const picked = []
-  for (const f of ranked) {
-    if (picked.length === count) break
-    if (themes.has(f.theme) || f.people.some(id => (mentions.get(id) ?? 0) >= 2)) continue
+  const take = f => {
     themes.add(f.theme)
     for (const id of f.people) mentions.set(id, (mentions.get(id) ?? 0) + 1)
     picked.push(f)
+  }
+  const crowded = (f, limit) => f.people.some(id => (mentions.get(id) ?? 0) >= limit)
+  for (const f of ranked) {
+    if (picked.length === count) break
+    if (!themes.has(f.theme) && !crowded(f, 2)) take(f)
+  }
+  for (const f of ranked) {
+    if (picked.length >= max) break
+    if (!picked.includes(f) && !crowded(f, 3)) take(f)
   }
   return picked
 }
