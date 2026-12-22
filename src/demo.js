@@ -16,6 +16,18 @@ const players = [
     ['tree', ask('Was war an diesem Weihnachten anders?', ['Der Baum fiel um', 'Es gab Fondue', 'Wir waren im Urlaub'])],
     ['garden', ask('Was ist aus diesem Beet geworden?', ['Kürbisse', 'Ein Teich', 'Ein Fußballtor'], 1)],
   ] },
+  { id: 'demo-mama', name: 'Mama', photos: [
+    ['tent', ask('Was ist in dieser Campingnacht passiert?', ['Das Zelt ist weggeflogen', 'Ein Igel kam zu Besuch', 'Es hat geschneit'], 1)],
+    ['balloons', ask('Wofür waren die vielen Luftballons?', ['Hochzeit', 'Einschulung', 'Silvester'])],
+  ] },
+  { id: 'demo-papa', name: 'Papa', photos: [
+    ['boat', ask('Wie hieß unser Leihboot?', ['Möwe', 'Seestern', 'Flotte Lotte'], 2)],
+    ['pizza', ask('Wer hat diese Pizza gebacken?', ['Papa', 'Onkel Ben', 'Lena'], 1)],
+  ] },
+  { id: 'demo-ben', name: 'Onkel Ben', photos: [
+    ['bike', ask('Wohin ging die große Radtour?', ['Zum Bodensee', 'Nach Holland', 'Zur Oma'], 1)],
+    ['night', ask('Welches Jahr begrüßen wir hier?', ['2000', '2015', '1995'])],
+  ] },
 ]
 
 function draw(scene) {
@@ -24,7 +36,8 @@ function draw(scene) {
   canvas.height = 640
   const c = canvas.getContext('2d')
   const fill = (color, shape) => { c.fillStyle = color; c.beginPath(); shape(); c.fill() }
-  const sky = { beach: '#8fd3f4', cake: '#f6d6c8', mountain: '#c9e4f2', snow: '#b8c6db', tree: '#1d2a4f', garden: '#bfe3c0' }[scene]
+  const sky = { beach: '#8fd3f4', cake: '#f6d6c8', mountain: '#c9e4f2', snow: '#b8c6db', tree: '#1d2a4f', garden: '#bfe3c0',
+    tent: '#24305a', balloons: '#fbe7c6', boat: '#a9d8f0', pizza: '#f3e2c7', bike: '#cdeccd', night: '#121a36' }[scene]
   c.fillStyle = sky
   c.fillRect(0, 0, 960, 640)
   if (scene === 'beach') {
@@ -58,6 +71,38 @@ function draw(scene) {
     for (const [x, y, color] of [[430, 300, '#e5383b'], [530, 360, '#fcc531'], [400, 440, '#fff'], [560, 470, '#e5383b']]) {
       fill(color, () => c.arc(x, y, 16, 0, 7))
     }
+  } else if (scene === 'tent') {
+    c.fillStyle = '#2f5a3f'; c.fillRect(0, 470, 960, 170)
+    fill('#fcc531', () => { c.moveTo(260, 480); c.lineTo(480, 220); c.lineTo(700, 480) })
+    fill('#5a3a1e', () => { c.moveTo(440, 480); c.lineTo(480, 330); c.lineTo(520, 480) })
+    fill('#fff8ec', () => c.arc(780, 110, 45, 0, 7))
+    fill('#8a6a50', () => c.ellipse(180, 520, 45, 25, 0, 0, 7))
+  } else if (scene === 'balloons') {
+    for (const [x, y, color] of [[260, 220, '#e5383b'], [400, 160, '#fcc531'], [540, 230, '#2f8a5f'], [680, 170, '#7cc4ff'], [330, 330, '#d0607a']]) {
+      c.strokeStyle = '#555'; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y + 70); c.lineTo(480, 600); c.stroke()
+      fill(color, () => c.ellipse(x, y, 55, 70, 0, 0, 7))
+    }
+  } else if (scene === 'boat') {
+    c.fillStyle = '#2f6fa8'; c.fillRect(0, 380, 960, 260)
+    fill('#fff8ec', () => { c.moveTo(480, 120); c.lineTo(480, 360); c.lineTo(640, 360) })
+    fill('#e5383b', () => { c.moveTo(330, 380); c.lineTo(650, 380); c.lineTo(600, 440); c.lineTo(370, 440) })
+    c.fillStyle = '#5a3a1e'; c.fillRect(474, 110, 8, 270)
+  } else if (scene === 'pizza') {
+    fill('#d9a05b', () => c.arc(480, 340, 230, 0, 7))
+    fill('#e5383b', () => c.arc(480, 340, 200, 0, 7))
+    fill('#fff3c4', () => c.arc(480, 340, 185, 0, 7))
+    for (const [x, y] of [[400, 270], [560, 290], [470, 420], [380, 390], [570, 400], [480, 220]]) fill('#b3262c', () => c.arc(x, y, 26, 0, 7))
+  } else if (scene === 'bike') {
+    c.fillStyle = '#9b8c6c'; c.fillRect(0, 500, 960, 140)
+    c.strokeStyle = '#1d2a4f'; c.lineWidth = 14
+    for (const x of [330, 630]) { c.beginPath(); c.arc(x, 440, 90, 0, 7); c.stroke() }
+    c.strokeStyle = '#e5383b'; c.beginPath(); c.moveTo(330, 440); c.lineTo(450, 300); c.lineTo(600, 300); c.lineTo(630, 440); c.moveTo(450, 300); c.lineTo(480, 440); c.lineTo(600, 300); c.stroke()
+  } else if (scene === 'night') {
+    for (const [x, y, color] of [[300, 220, '#fcc531'], [620, 170, '#e5383b'], [460, 300, '#4fc08a'], [760, 280, '#7cc4ff']]) {
+      for (let a = 0; a < 12; a++) fill(color, () => c.arc(x + Math.cos(a / 1.91) * 80, y + Math.sin(a / 1.91) * 80, 8, 0, 7))
+      fill('#fff', () => c.arc(x, y, 10, 0, 7))
+    }
+    c.fillStyle = '#0b1025'; c.fillRect(0, 520, 960, 120)
   } else {
     c.fillStyle = '#7a4b2a'; c.fillRect(0, 420, 960, 220)
     for (let x = 80; x < 960; x += 160) {

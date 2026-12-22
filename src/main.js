@@ -6,6 +6,7 @@ import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network
 import '@fontsource-variable/fredoka'
 import '@fontsource-variable/nunito'
 import heroArt from './hero.svg'
+import { finaleView, resetFinale } from './finale.js'
 import './style.css'
 
 const root = document.querySelector('#app')
@@ -363,7 +364,7 @@ function hostLobby() {
   const ready = state.players.filter(p => online.has(p.id)).length
   const photos = state.players.reduce((sum, p) => sum + p.count, 0)
   return [lead(demo ? 'Demo · Lobby' : 'Spielleitung · Lobby', 'Hereinspaziert!', demo
-    ? 'Oma, Opa und Lena sind mit Beispielfotos da und antworten von selbst. Über „Handy-Ansicht“ siehst du Omas Handy.'
+    ? 'Oma, Opa, Lena, Mama, Papa und Onkel Ben sind mit Beispielfotos da und antworten von selbst. Über „Handy-Ansicht“ siehst du Omas Handy.'
     : 'Scannt den QR-Code oder gebt den Raumcode auf eurem Handy ein.'),
     el('div', { class: demo ? 'lobby solo' : 'lobby' },
       !demo && panel(el('div', { class: 'invite' },
@@ -444,11 +445,11 @@ function formatTimer(ms) {
 function gameView(isHost) {
   if (!state) return [lead('Mitspielen', 'Wir verbinden dich …'),
     button('Zurück zum Raumcode', () => leave('join'), { secondary: true, disabled: busy })]
-  if (state.phase === 'final') return [lead('Spielende', 'Das waren Erinnerungen!', 'Danke fürs Raten und Erzählen.'),
-    panel(title('h2', 'Endstand'), scoreTable(state.players)),
+  if (state.phase === 'final') return finaleView(el, state, isHost,
     demo ? button('Demo beenden', endDemo, { secondary: true }) :
     isHost ? button('Neuer Raum', () => run(() => openHostAfterFinish(), 'Der neue Raum konnte nicht geöffnet werden.'),
-      { secondary: true, disabled: busy }) : button('Raum verlassen', () => leave('home'), { secondary: true, disabled: busy })]
+      { secondary: true, disabled: busy }) : button('Raum verlassen', () => leave('home'), { secondary: true, disabled: busy }))
+  resetFinale()
   if (state.phase !== 'lobby') return roundView(isHost)
   if (isHost) return hostLobby()
   const ready = !demo && state.deckId === album.id
@@ -468,7 +469,7 @@ async function openHostAfterFinish() {
 
 function render() {
   const focus = document.activeElement?.dataset.focus
-  const tv = view === 'host' && ['question', 'reveal', 'story'].includes(state?.phase)
+  const tv = view === 'host' && ['question', 'reveal', 'story', 'final'].includes(state?.phase)
   root.className = tv ? 'host-mode tv-mode' : view === 'host' ? 'host-mode' : ''
   root.replaceChildren(el('header', { class: 'site-header' }, el('div', { class: 'header-inner' },
     el('div', { class: 'brand-row' },

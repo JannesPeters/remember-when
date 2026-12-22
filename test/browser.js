@@ -164,7 +164,7 @@ try {
     await button(host, 'Erzählzeit überspringen').click()
   }
   for (const tab of [host, ...players, guest]) {
-    await visible(tab, 'Endstand')
+    await visible(tab, 'Das waren Erinnerungen!')
     await visible(tab, '1 Punkt')
   }
   await shot(host, 'host-final-scores')
@@ -174,7 +174,7 @@ try {
   await button(demo, 'Demo starten').click()
   await visible(demo, 'Demo · Lobby')
   await button(demo, 'Spiel starten').click()
-  await visible(demo, 'Frage 1 von 6')
+  await visible(demo, 'Frage 1 von 12')
   assert.equal(new URL(demo.url()).hash, '#/demo')
   await button(demo, 'Handy-Ansicht').click()
   await button(demo, 'TV-Ansicht').waitFor()
@@ -189,11 +189,11 @@ try {
   await button(demo, 'Handy-Ansicht').waitFor()
   assert.equal(new URL(demo.url()).hash, '#/demo')
   assert.equal(await demo.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0)
-  for (let i = 1; i <= 6; i++) {
-    await visible(demo, `Frage ${i} von 6`)
+  for (let i = 1; i <= 12; i++) {
+    await visible(demo, `Frage ${i} von 12`)
     await button(demo, 'Erzählzeit überspringen').click({ timeout: 15_000 })
   }
-  await visible(demo, 'Endstand')
+  await visible(demo, 'Das waren Erinnerungen!')
   await button(demo, 'Demo beenden').click()
   await visible(demo, 'Demo starten')
   assert.deepEqual(errors, [])

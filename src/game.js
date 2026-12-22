@@ -1,3 +1,5 @@
+import { finale } from './finale-data.js'
+
 export const MIN_PHOTOS = 1
 export const MAX_PHOTOS = 40
 export const MAX_IMAGE = 500_000
@@ -57,23 +59,26 @@ export function transition(game, action, now = Date.now(), random = Math.random)
       }
       const rounds = photos.flatMap(({ owner, photo, questions }) =>
         Array.from({ length: questions }, (_, question) => ({ owner, photo, question })))
-      return { ...game, rounds, phase: 'question' }
+      return { ...game, rounds, phase: 'question', askedAt: now, times: {}, log: [], stories: [] }
     }
     case 'answer': {
       if (game.phase !== 'question' || action.index !== game.index || !game.players.some(p => p.id === action.id) ||
           action.id === round(game).owner || Object.hasOwn(game.answers, action.id) ||
           !Number.isInteger(action.choice) || action.choice < 0 || action.choice > 2) break
-      return { ...game, answers: { ...game.answers, [action.id]: action.choice } }
+      return { ...game, answers: { ...game.answers, [action.id]: action.choice },
+        times: { ...game.times, [action.id]: now - (game.askedAt ?? now) } }
     }
     case 'reveal': {
       if (game.phase !== 'question' || (action.index !== undefined && action.index !== game.index)) break
       const { question } = currentPhoto(game)
-      return { ...game, phase: 'reveal', players: game.players.map(p =>
+      const { owner, photo } = round(game)
+      const entry = { owner, photo, answers: game.answers, times: game.times ?? {}, correct: question.correct }
+      return { ...game, phase: 'reveal', log: [...(game.log ?? []), entry], players: game.players.map(p =>
         game.answers[p.id] === question.correct ? { ...p, score: p.score + 1 } : p) }
     }
     case 'story': {
       if (game.phase !== 'reveal' || !lastQuestionOfPhoto(game)) break
-      return { ...game, phase: 'story', timer: { deadline: now + (game.storyMs ?? STORY_MS), remaining: null } }
+      return { ...game, phase: 'story', storyAt: now, timer: { deadline: now + (game.storyMs ?? STORY_MS), remaining: null } }
     }
     case 'pause': {
       if (game.phase !== 'story' || game.timer.deadline === null || game.timer.deadline <= now) break
@@ -92,9 +97,12 @@ export function transition(game, action, now = Date.now(), random = Math.random)
     }
     case 'next': {
       if (game.phase !== 'story' && game.phase !== 'reveal') break
+      const { owner, photo } = round(game)
+      const stories = game.phase === 'story' && game.storyAt !== undefined
+        ? [...(game.stories ?? []), { owner, photo, ms: now - game.storyAt }] : game.stories
       return game.index + 1 === game.rounds.length
-        ? { ...game, phase: 'final', answers: {}, timer: null }
-        : { ...game, phase: 'question', index: game.index + 1, answers: {}, timer: null }
+        ? { ...game, phase: 'final', answers: {}, times: {}, timer: null, stories }
+        : { ...game, phase: 'question', index: game.index + 1, answers: {}, times: {}, timer: null, stories, askedAt: now }
     }
   }
   return game
@@ -138,5 +146,6 @@ export function snapshot(game, id = null) {
       ...(disclosed ? { correct: current.question.correct, owner: current.player.name } : {}),
       lastOfPhoto: lastQuestionOfPhoto(game),
     },
+    ...(game.phase === 'final' ? { finale: finale(game, id === null) } : {}),
   }
 }
