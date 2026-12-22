@@ -145,8 +145,28 @@ try {
   }
   await shot(host, 'host-final-scores')
   await shot(players[0], 'phone-final-scores')
+  const demo = await page({ width: 844, height: 390 })
+  await demo.goto(app)
+  await button(demo, 'Demo starten').click()
+  await visible(demo, 'Demo · Lobby')
+  await button(demo, 'Spiel starten').click()
+  await visible(demo, '2 von 3 haben geantwortet.', 10_000)
+  await button(demo, 'Handy-Ansicht').click()
+  await demo.locator('.answers button').first().click()
+  await visible(demo, 'Deine Wahl')
+  await button(demo, 'TV-Ansicht').click()
+  await visible(demo, '3 von 3 haben geantwortet.')
+  assert.equal(await demo.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0)
+  for (let i = 1; i <= 6; i++) {
+    await visible(demo, `Frage ${i} von 6`)
+    await button(demo, 'Antwort auflösen').click()
+    await button(demo, 'Erzählzeit überspringen').click()
+  }
+  await visible(demo, 'Endstand')
+  await button(demo, 'Demo beenden').click()
+  await visible(demo, 'Demo starten')
   assert.deepEqual(errors, [])
-  console.log('Host, two phones with albums and one without completed all 20 rounds, including phone/host reload recovery.')
+  console.log('Host, two phones with albums and one without completed all 20 rounds, including phone/host reload recovery, plus a full demo game.')
 } finally {
   await browser.close()
 }

@@ -1,6 +1,7 @@
 import QRCode from 'qrcode'
 import { createGame, MAX_PHOTOS, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
+import { DEMO_YOU, demoGame } from './demo.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
 import '@fontsource-variable/fredoka'
 import '@fontsource-variable/nunito'
@@ -26,6 +27,7 @@ let drafts = []
 let editing = 0
 let joinName = ''
 let joinRoom = room
+let demo = null
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag)
@@ -136,11 +138,32 @@ function leave(target) {
     await save('active', null)
     connection?.stop()
     host?.stop()
-    connection = host = null
+    connection = host = demo = null
     state = null
     status = ''
     go(target)
   }, 'Das Spiel konnte nicht geschlossen werden. Prüfe den lokalen Speicher.')
+}
+
+function startDemo() {
+  message = status = ''
+  room = null
+  demo = demoGame(receive)
+  host = connection = demo
+  go('host')
+}
+
+function toggleDemoPhone() {
+  const phone = view === 'host'
+  view = phone ? 'player' : 'host'
+  demo.view(phone ? DEMO_YOU : null)
+  window.scrollTo(0, 0)
+}
+
+function endDemo() {
+  demo.stop()
+  demo = host = connection = state = null
+  go('home')
 }
 
 function startHost() {
@@ -164,6 +187,9 @@ function home() {
         button('Code eingeben', () => go('join'), { secondary: true })),
       panel(pill('03 · Spiel leiten'), title('h2', 'Der große Bildschirm'), note('Öffne das Spiel am Fernseher oder Laptop und lade die Familie ein.'),
         button('Spielleitung öffnen', startHost, { secondary: true, disabled: busy }))),
+    el('p', { class: 'demo-link' }, 'Erst mal ausprobieren? ',
+      el('button', { type: 'button', class: 'link', onclick: startDemo, 'data-focus': 'demo' }, 'Demo starten'),
+      ' – mit Beispielfotos und Testfamilie.'),
   ]
 }
 
@@ -279,9 +305,11 @@ function scoreTable(players) {
 function hostLobby() {
   const ready = state.players.filter(p => online.has(p.id)).length
   const photos = state.players.reduce((sum, p) => sum + p.count, 0)
-  return [lead('Spielleitung · Lobby', 'Hereinspaziert!', 'Scannt den QR-Code oder gebt den Raumcode auf eurem Handy ein.'),
-    el('div', { class: 'lobby' },
-      panel(el('div', { class: 'invite' },
+  return [lead(demo ? 'Demo · Lobby' : 'Spielleitung · Lobby', 'Hereinspaziert!', demo
+    ? 'Oma, Opa und Lena sind mit Beispielfotos da und antworten von selbst. Über „Handy-Ansicht“ spielst du als „Du“ mit.'
+    : 'Scannt den QR-Code oder gebt den Raumcode auf eurem Handy ein.'),
+    el('div', { class: demo ? 'lobby solo' : 'lobby' },
+      !demo && panel(el('div', { class: 'invite' },
         el('img', { src: qr, alt: 'QR-Code zum Beitreten', width: 164, height: 164 }),
         el('div', {}, el('p', { class: 'eyebrow' }, 'Euer Raumcode'), el('strong', { class: 'room-code' }, state.room),
           button('Einladungslink kopieren', () => run(async () => {
@@ -323,7 +351,7 @@ function roundView(isHost) {
         { secondary: true, disabled: remaining === 0 && state.timer.deadline !== null }),
       button('+30 Sekunden', () => host.dispatch('extend'), { secondary: true }),
       button('Weiter', () => host.dispatch('next')))
-  return [el('div', { class: isHost ? 'round host-round' : 'round' },
+  return [el('div', { class: `round phase-${phase}${isHost ? ' host-round' : ''}` },
     isHost && el('figure', { class: 'photo-frame' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }),
       revealed && el('figcaption', {}, `Dieses Foto gehört ${r.owner}.`)),
     panel(lead(`Frage ${state.index + 1} von ${state.total}`, r.text),
@@ -335,7 +363,7 @@ function roundView(isHost) {
       options,
       phase === 'question' && note(`${r.answered} von ${r.eligible} haben geantwortet.`),
       controls)),
-    revealed && panel(title('h2', 'Punktestand'), scoreTable(state.players))]
+    revealed && el('section', { class: 'panel score-panel' }, title('h2', 'Punktestand'), scoreTable(state.players))]
 }
 
 function formatTimer(ms) {
@@ -348,17 +376,18 @@ function gameView(isHost) {
     button('Zurück zum Raumcode', () => leave('join'), { secondary: true, disabled: busy })]
   if (state.phase === 'final') return [lead('Spielende', 'Das waren Erinnerungen!', 'Danke fürs Raten und Erzählen.'),
     panel(title('h2', 'Endstand'), scoreTable(state.players)),
+    demo ? button('Demo beenden', endDemo, { secondary: true }) :
     isHost ? button('Neuer Raum', () => run(() => openHostAfterFinish(), 'Der neue Raum konnte nicht geöffnet werden.'),
       { secondary: true, disabled: busy }) : button('Raum verlassen', () => leave('home'), { secondary: true, disabled: busy })]
   if (state.phase !== 'lobby') return roundView(isHost)
   if (isHost) return hostLobby()
-  const ready = state.deckId === album.id
-  const empty = !album.photos.length
+  const ready = !demo && state.deckId === album.id
+  const empty = demo || !album.photos.length
   return [lead('Mitspielen · Lobby', 'Du bist im Raum!', ready
     ? 'Dein Album ist da. Gleich geht es los.' : empty ? 'Du rätst ohne eigene Fotos mit. Gleich geht es los.' : 'Dein Album wird geteilt …'),
   panel(title('h2', 'Dein Spielalbum'), note(empty ? 'Keine eigenen Fotos.' : `${photoCount(album.photos.length)} vorbereitet.`),
     ready || empty ? pill('Bereit') : note('Dein Album wird direkt an die Spielleitung übertragen.'),
-    button('Raum verlassen', () => leave('join'), { secondary: true, disabled: busy }))]
+    !demo && button('Raum verlassen', () => leave('join'), { secondary: true, disabled: busy }))]
 }
 
 async function openHostAfterFinish() {
@@ -372,8 +401,11 @@ function render() {
   root.replaceChildren(el('header', { class: 'site-header' }, el('div', { class: 'header-inner' },
     el('span', { class: 'brand' }, el('span', { class: 'brand-icon', 'aria-hidden': 'true' }, '★'), 'Weißt du noch?'),
     ['join', 'prep'].includes(view) && button('Startseite', () => go('home'), { secondary: true }),
-    view === 'host' && pill('Spielleitung'),
-    view === 'player' && room && pill(`Raum ${room}`))),
+    demo ? el('div', { class: 'actions' }, pill('Demo'),
+      button(view === 'host' ? 'Handy-Ansicht' : 'TV-Ansicht', toggleDemoPhone, { secondary: true }),
+      button('Beenden', endDemo, { secondary: true })) : [
+      view === 'host' && pill('Spielleitung'),
+      view === 'player' && room && pill(`Raum ${room}`)])),
   el('main', { class: view === 'host' ? 'main wide' : ['home', 'prep'].includes(view) ? 'main' : 'main narrow' },
     (message || status) && el('p', { class: 'notice', role: 'status' }, message || status),
     view === 'home' ? home() : view === 'join' ? joinForm() : view === 'prep' ? prep() :
