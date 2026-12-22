@@ -1,7 +1,7 @@
 import QRCode from 'qrcode'
 import { createGame, MAX_PHOTOS, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
-import { DEMO_YOU, demoGame } from './demo.js'
+import { DEMO_PHONE, demoGame } from './demo.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
 import '@fontsource-variable/fredoka'
 import '@fontsource-variable/nunito'
@@ -156,7 +156,7 @@ function startDemo() {
 function toggleDemoPhone() {
   const phone = view === 'host'
   view = phone ? 'player' : 'host'
-  demo.view(phone ? DEMO_YOU : null)
+  demo.view(phone ? DEMO_PHONE : null)
   window.scrollTo(0, 0)
 }
 
@@ -306,7 +306,7 @@ function hostLobby() {
   const ready = state.players.filter(p => online.has(p.id)).length
   const photos = state.players.reduce((sum, p) => sum + p.count, 0)
   return [lead(demo ? 'Demo · Lobby' : 'Spielleitung · Lobby', 'Hereinspaziert!', demo
-    ? 'Oma, Opa und Lena sind mit Beispielfotos da und antworten von selbst. Über „Handy-Ansicht“ spielst du als „Du“ mit.'
+    ? 'Oma, Opa und Lena sind mit Beispielfotos da und antworten von selbst. Über „Handy-Ansicht“ siehst du Omas Handy.'
     : 'Scannt den QR-Code oder gebt den Raumcode auf eurem Handy ein.'),
     el('div', { class: demo ? 'lobby solo' : 'lobby' },
       !demo && panel(el('div', { class: 'invite' },

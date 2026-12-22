@@ -150,12 +150,18 @@ try {
   await button(demo, 'Demo starten').click()
   await visible(demo, 'Demo · Lobby')
   await button(demo, 'Spiel starten').click()
-  await visible(demo, '2 von 3 haben geantwortet.', 10_000)
+  await visible(demo, 'Frage 1 von 6')
   await button(demo, 'Handy-Ansicht').click()
-  await demo.locator('.answers button').first().click()
-  await visible(demo, 'Deine Wahl')
+  await visible(demo, 'Frage 1 von 6')
+  assert.equal(await demo.locator('img').count(), 0)
+  const omaOwns = await demo.getByText('Das ist dein Foto. Du setzt bei dieser Frage aus.').count()
+  if (!omaOwns) {
+    const choice = demo.locator('.answers button:not([disabled])').first()
+    if (await choice.count()) await choice.click()
+    await visible(demo, 'Deine Wahl')
+  }
   await button(demo, 'TV-Ansicht').click()
-  await visible(demo, '3 von 3 haben geantwortet.')
+  await visible(demo, '2 von 2 haben geantwortet.', 10_000)
   assert.equal(await demo.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0)
   for (let i = 1; i <= 6; i++) {
     await visible(demo, `Frage ${i} von 6`)

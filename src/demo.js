@@ -1,6 +1,6 @@
 import { createGame, currentPhoto, snapshot, transition } from './game.js'
 
-export const DEMO_YOU = 'demo-du'
+export const DEMO_PHONE = 'demo-oma'
 
 const ask = (text, options, correct = 0) => ({ text, options, correct })
 const players = [
@@ -107,12 +107,11 @@ export function demoGame(onState) {
       id: `${p.id}-${i}`, image: draw(scene), questions: [question],
     })) })
   }
-  game = transition(game, { type: 'join', id: DEMO_YOU, name: 'Du' })
   later(0, emit)
 
   return {
     dispatch: type => apply({ type }),
-    answer: (index, choice) => apply({ type: 'answer', id: DEMO_YOU, index, choice }),
+    answer: (index, choice) => apply({ type: 'answer', id: DEMO_PHONE, index, choice }),
     view(id) {
       viewer = id
       emit()

@@ -4,7 +4,7 @@ Ein deutsches Fotoquiz für die Familie: Auf dem Fernseher erscheinen alte Fotos
 
 ## So spielt ihr
 
-Zum Ausprobieren ohne Mitspielende: auf der Startseite **Demo starten**. Oma, Opa und Lena spielen mit Beispielfotos mit und antworten automatisch; über **Handy-Ansicht** siehst du das Spiel als Mitspieler „Du“.
+Zum Ausprobieren ohne Mitspielende: auf der Startseite **Demo starten**. Oma, Opa und Lena spielen mit Beispielfotos mit und antworten automatisch; über **Handy-Ansicht** siehst du das Spiel auf Omas Handy.
 
 1. Auf jedem Handy **Album vorbereiten**. Alte Fotos auswählen und zu jedem eine bis drei Fragen mit je drei Antworten schreiben. Wer keine Fotos hat, rät einfach mit. Gespeicherte Fotos bleiben im Browser, auch nach dem Neuladen.
 2. Auf dem Laptop oder Fernseher **Spielleitung öffnen** und den QR-Code zeigen. Die anderen scannen ihn oder geben den achtstelligen Raumcode ein. Sie brauchen nur einen Namen. Ein fertiges Album wird beim Beitritt direkt übertragen. Startet, sobald mindestens zwei Personen verbunden sind und insgesamt mindestens ein Foto im Spiel ist.
