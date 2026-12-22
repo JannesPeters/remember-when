@@ -150,6 +150,11 @@ export function snapshot(game, id = null) {
       answered: Object.keys(game.answers).length, answeredBy: Object.keys(game.answers), eligible: game.players.length - 1,
       own: id === current.player.id, choice: game.answers[id],
       ...(id === null ? { image: current.photo.image } : {}),
+      ...(id === null && game.phase === 'question' ? { ownerId: current.player.id } : {}),
+      ...(id === null && game.phase === 'reveal' ? {
+        ownerId: current.player.id,
+        results: Object.entries(game.answers).map(([playerId, choice]) => ({ playerId, choice, ms: game.times?.[playerId] ?? null })),
+      } : {}),
       ...(disclosed ? { correct: current.question.correct, owner: current.player.name, ownerAvatar: current.player.avatar } : {}),
       lastOfPhoto: lastQuestionOfPhoto(game),
     },
