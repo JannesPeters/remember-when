@@ -1,4 +1,4 @@
-import { createGame, currentPhoto, snapshot, transition } from './game.js'
+import { createGame, currentPhoto, everyoneAnswered, REVEAL_DELAY_MS, snapshot, transition } from './game.js'
 
 export const DEMO_PHONE = 'demo-oma'
 
@@ -88,6 +88,10 @@ export function demoGame(onState) {
     game = next
     emit()
     if (newQuestion) simulateAnswers()
+    if (everyoneAnswered(game, new Set(game.players.map(p => p.id)))) {
+      const { index } = game
+      later(REVEAL_DELAY_MS, () => apply({ type: 'reveal', index }))
+    }
   }
   function simulateAnswers() {
     const { index } = game
@@ -110,7 +114,7 @@ export function demoGame(onState) {
   later(0, emit)
 
   return {
-    dispatch: type => apply({ type }),
+    dispatch: (type, data) => apply({ ...data, type }),
     answer: (index, choice) => apply({ type: 'answer', id: DEMO_PHONE, index, choice }),
     view(id) {
       viewer = id

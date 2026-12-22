@@ -1,11 +1,13 @@
 export const MIN_PHOTOS = 1
 export const MAX_PHOTOS = 40
 export const MAX_IMAGE = 500_000
-export const STORY_MS = 60_000
+export const STORY_MS = 30_000
+export const STORY_OPTIONS = [15_000, 30_000, 45_000, 60_000, 90_000]
+export const REVEAL_DELAY_MS = 1_000
 export const EXTENSION_MS = 30_000
 
 export const createGame = room => ({
-  room, phase: 'lobby', players: [], rounds: [], index: 0, answers: {}, timer: null,
+  room, phase: 'lobby', players: [], rounds: [], index: 0, answers: {}, timer: null, storyMs: STORY_MS,
 })
 
 export function validQuestion(q) {
@@ -38,6 +40,10 @@ export function transition(game, action, now = Date.now(), random = Math.random)
       return { ...game, players: game.players.map(p => p.id === action.id
         ? { ...p, photos: action.photos, deckId: action.deckId } : p) }
     }
+    case 'story-length': {
+      if (game.phase !== 'lobby' || !STORY_OPTIONS.includes(action.ms)) break
+      return { ...game, storyMs: action.ms }
+    }
     case 'start': {
       if (game.phase !== 'lobby') break
       const { players } = game
@@ -60,14 +66,14 @@ export function transition(game, action, now = Date.now(), random = Math.random)
       return { ...game, answers: { ...game.answers, [action.id]: action.choice } }
     }
     case 'reveal': {
-      if (game.phase !== 'question') break
+      if (game.phase !== 'question' || (action.index !== undefined && action.index !== game.index)) break
       const { question } = currentPhoto(game)
       return { ...game, phase: 'reveal', players: game.players.map(p =>
         game.answers[p.id] === question.correct ? { ...p, score: p.score + 1 } : p) }
     }
     case 'story': {
       if (game.phase !== 'reveal' || !lastQuestionOfPhoto(game)) break
-      return { ...game, phase: 'story', timer: { deadline: now + STORY_MS, remaining: null } }
+      return { ...game, phase: 'story', timer: { deadline: now + (game.storyMs ?? STORY_MS), remaining: null } }
     }
     case 'pause': {
       if (game.phase !== 'story' || game.timer.deadline === null || game.timer.deadline <= now) break
@@ -94,6 +100,14 @@ export function transition(game, action, now = Date.now(), random = Math.random)
   return game
 }
 
+// Every connected player except the photo's owner has answered; disconnected players are not waited for.
+export function everyoneAnswered(game, connected) {
+  if (game.phase !== 'question') return false
+  const { owner } = round(game)
+  const waiting = game.players.filter(p => p.id !== owner && connected.has(p.id))
+  return waiting.length > 0 && waiting.every(p => Object.hasOwn(game.answers, p.id))
+}
+
 export function currentPhoto(game) {
   const r = round(game)
   if (!r) return null
@@ -113,6 +127,7 @@ export function snapshot(game, id = null) {
   const disclosed = game.phase === 'reveal' || game.phase === 'story'
   return {
     room: game.room, phase: game.phase, index: game.index, total: game.rounds.length, timer: game.timer, hostTime: Date.now(),
+    storyMs: game.storyMs ?? STORY_MS,
     players: game.players.map(({ id, name, score, photos }) => ({ id, name, score, count: photos.length })),
     deckId: game.players.find(p => p.id === id)?.deckId,
     round: current && {

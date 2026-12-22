@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createGame, snapshot, transition } from '../src/game.js'
+import { createGame, everyoneAnswered, snapshot, STORY_MS, transition } from '../src/game.js'
 
 const question = { text: 'Wo war das?', options: ['Am Meer', 'Im Wald', 'Zu Hause'], correct: 0 }
 const photos = (double = false) => Array.from({ length: 10 }, (_, i) => ({
@@ -60,15 +60,48 @@ test('multiple questions stay with their photo; paused timer and points survive 
   state = send(state, 'story')
   state = send(state, 'pause', {}, 5_000)
   state = JSON.parse(JSON.stringify(state))
-  assert.deepEqual(state.timer, { deadline: null, remaining: 56_000 })
+  assert.deepEqual(state.timer, { deadline: null, remaining: 26_000 })
   state = send(state, 'extend', {}, 6_000)
-  assert.equal(state.timer.remaining, 86_000)
+  assert.equal(state.timer.remaining, 56_000)
   state = send(state, 'resume', {}, 7_000)
-  assert.equal(state.timer.deadline, 93_000)
+  assert.equal(state.timer.deadline, 63_000)
   state = send(state, 'extend', {}, 94_000)
   assert.equal(state.timer.deadline, 124_000)
   state = send(state, 'next')
   while (state.phase !== 'final') state = send(send(state, 'reveal'), 'next')
   assert.equal(state.players.find(p => p.id === 'b').score, 1)
   assert.equal(snapshot(state, 'a').round, null)
+})
+
+test('the host picks the story length in the lobby and every story phase uses it', () => {
+  let state = lobby()
+  assert.equal(state.storyMs, STORY_MS)
+  assert.equal(STORY_MS, 30_000)
+  assert.equal(send(state, 'story-length', { ms: 40_000 }), state)
+  state = send(state, 'story-length', { ms: 90_000 })
+  assert.equal(snapshot(state).storyMs, 90_000)
+  state = send(state, 'start')
+  assert.equal(send(state, 'story-length', { ms: 15_000 }), state)
+  state = send(send(state, 'reveal'), 'story', {}, 2_000)
+  assert.equal(state.timer.deadline, 92_000)
+  state = send(send(send(state, 'next'), 'reveal'), 'story', {}, 5_000)
+  assert.equal(state.timer.deadline, 95_000)
+})
+
+test('a question is ready to close once every connected non-owner has answered', () => {
+  let state = send(lobby(), 'start')
+  const owner = state.rounds[0].owner
+  const others = ['a', 'b', 'c'].filter(id => id !== owner)
+  const all = new Set(['a', 'b', 'c'])
+  assert.equal(everyoneAnswered(state, all), false)
+  state = send(state, 'answer', { id: others[0], index: 0, choice: 1 })
+  assert.equal(everyoneAnswered(state, all), false)
+  assert.equal(everyoneAnswered(state, new Set([owner, others[0]])), true)
+  assert.equal(everyoneAnswered(state, new Set([owner])), false)
+  state = send(state, 'answer', { id: others[1], index: 0, choice: 0 })
+  assert.equal(everyoneAnswered(state, all), true)
+  assert.equal(send(state, 'reveal', { index: 1 }), state)
+  const revealed = send(state, 'reveal', { index: 0 })
+  assert.equal(revealed.phase, 'reveal')
+  assert.equal(everyoneAnswered(revealed, all), false)
 })

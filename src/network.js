@@ -1,5 +1,5 @@
 import Peer from 'peerjs'
-import { MAX_IMAGE, MAX_PHOTOS, MIN_PHOTOS, snapshot, transition, validPhoto } from './game.js'
+import { everyoneAnswered, MAX_IMAGE, MAX_PHOTOS, MIN_PHOTOS, REVEAL_DELAY_MS, snapshot, transition, validPhoto } from './game.js'
 import { saveHost } from './storage.js'
 
 const CHUNK = 10_000
@@ -31,10 +31,18 @@ export function hostGame(initial, onState, onStatus) {
   const peers = new Map()
   const pending = new Set()
   const peer = new Peer(peerId(initial.room))
+  let autoReveal = null
   const update = () => {
     const broadcast = [...peers.values()]
     onState(snapshot(game), new Set(peers.keys()))
     for (const { channel, id } of broadcast) send(channel, { type: 'state', state: snapshot(game, id) })
+    if (autoReveal === null && everyoneAnswered(game, new Set(peers.keys()))) {
+      const { index } = game
+      autoReveal = index
+      setTimeout(() => serialize(async () => {
+        await apply({ type: 'reveal', index })
+      }).finally(() => { autoReveal = null }), REVEAL_DELAY_MS)
+    }
   }
   const serialize = operation => {
     queue = queue.then(async () => {
@@ -145,7 +153,7 @@ export function hostGame(initial, onState, onStatus) {
   }, PULSE)
   update()
   return {
-    dispatch: type => serialize(() => apply({ type })),
+    dispatch: (type, data) => serialize(() => apply({ ...data, type })),
     stop() {
       stopped = true
       clearInterval(pulse)

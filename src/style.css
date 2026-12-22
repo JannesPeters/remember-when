@@ -89,7 +89,6 @@ button:disabled { cursor: default; opacity: .5; }
 .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .album-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
 .lobby { grid-template-columns: 1.1fr 1fr; }
-.host-round { grid-template-columns: minmax(0, 1.4fr) minmax(19rem, 1fr); }
 .panel {
   display: grid; gap: .8rem; align-content: start; padding: clamp(1rem, 2.5vw, 1.5rem);
   border-radius: 1.4rem; background: var(--cream); color: var(--ink); min-width: 0;
@@ -134,12 +133,6 @@ button:disabled { cursor: default; opacity: .5; }
 .rank { display: grid; place-items: center; min-width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--paper); color: var(--muted); font-weight: 850; }
 
 .round h1 { font-size: clamp(1.75rem, 3.8vw, 3.2rem); }
-.photo-frame {
-  align-self: start; border-radius: 1.2rem; overflow: hidden; background: #0c1430; color: var(--cream);
-  border: .6rem solid white; border-bottom-width: 1.6rem; box-shadow: 0 1rem 2.5rem #0007; transform: rotate(-.6deg);
-}
-.photo-frame img { width: 100%; height: min(65vh, 45rem); object-fit: contain; }
-.photo-frame figcaption { padding: .75rem 1rem; font: 600 1.2rem var(--display); background: var(--red); color: white; }
 
 .answers li { border-radius: 1rem; background: var(--paper); box-shadow: 0 .25rem 0 #d8c7a4; }
 .answers li.chosen { background: #fff3cf; box-shadow: 0 .25rem 0 var(--gold-dark), inset 0 0 0 3px var(--gold); }
@@ -183,8 +176,7 @@ button:disabled { cursor: default; opacity: .5; }
 footer { padding: .5rem 1rem 1.75rem; color: var(--soft); text-align: center; font-size: .85rem; }
 
 @media (max-width: 50rem) {
-  .lobby, .host-round { grid-template-columns: 1fr; }
-  .photo-frame img { height: min(44vh, 25rem); }
+  .lobby { grid-template-columns: 1fr; }
 }
 @media (max-width: 42rem) {
   .cards { grid-template-columns: 1fr; }
@@ -219,11 +211,6 @@ footer { padding: .5rem 1rem 1.75rem; color: var(--soft); text-align: center; fo
   .actions { gap: .45rem; }
   .notice { padding: .35rem .8rem; }
 
-  .host-round { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: .7rem; }
-  .photo-frame { border-width: .35rem; border-bottom-width: .35rem; border-radius: .8rem; transform: none; }
-  .photo-frame img { height: calc(100dvh - 4.2rem); }
-  .phase-reveal .photo-frame img, .phase-story .photo-frame img { height: calc(100dvh - 9.2rem); }
-  .photo-frame figcaption { padding: .3rem .7rem; font-size: .95rem; }
   .answers { gap: .4rem; }
   .answers button, .answer-static { min-height: 2.6rem; padding: .3rem .6rem; font-size: 1rem; }
   .letter { width: 1.7rem; height: 1.7rem; font-size: .9rem; border-radius: .5rem; }
@@ -248,4 +235,93 @@ footer { padding: .5rem 1rem 1.75rem; color: var(--soft); text-align: center; fo
   .roster { gap: 0 1.2rem; grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 9.5rem; overflow: auto; }
   .roster .pill { padding: .05rem .5rem; font-size: .72rem; }
   .roster li, .scores li { padding: .2rem 0; }
+}
+
+.brand-row { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
+.back {
+  display: grid; place-items: center; flex: none; width: 2.4rem; height: 2.4rem; padding: 0; border: 0; border-radius: 50%;
+  background: #ffffff1f; color: var(--cream); font: 700 1.2rem/1 var(--display);
+}
+.back:hover { background: #ffffff33; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .back { width: 2rem; height: 2rem; font-size: 1rem; }
+}
+
+.story-length { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-weight: 750; }
+.story-length > span { margin-right: .2rem; }
+.chip {
+  min-height: 2.2rem; padding: .2rem .8rem; border: 2px solid var(--line); border-radius: 10rem;
+  background: white; color: var(--ink); font-weight: 800;
+}
+.chip.active { border-color: var(--green); background: #dff2e6; color: var(--green-dark); }
+@media (orientation: landscape) and (max-height: 500px) {
+  .chip { min-height: 1.9rem; padding: .05rem .65rem; font-size: .85rem; }
+}
+
+/* TV / Spielleitung: the photo fills the screen, nothing scrolls */
+.host-mode footer { display: none; }
+.host-mode .roster, .host-mode .scores { grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); column-gap: 1.5rem; }
+@media (max-height: 820px) {
+  .host-mode .main { padding-block: .8rem; gap: .7rem; }
+  .host-mode h1 { font-size: clamp(2rem, 7vh, 3.4rem); }
+  .host-mode .lead .muted { font-size: 1rem; }
+  .host-mode .panel { padding: .9rem 1.1rem; gap: .55rem; }
+  .host-mode .invite img { width: 8.5rem; height: 8.5rem; }
+}
+#app.tv-mode { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.tv-mode .main { flex: 1; min-height: 0; width: 100%; max-width: none; display: flex; flex-direction: column; gap: .5rem; padding: .6rem clamp(.5rem, 1.5vw, 1.5rem); }
+.tv { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: .5rem; }
+.stage {
+  position: relative; min-height: 0; margin: 0; overflow: hidden; border: .35rem solid white;
+  border-radius: 1rem; background: #0c1430; box-shadow: 0 .8rem 2rem #0007;
+}
+.stage img { width: 100%; height: 100%; object-fit: contain; }
+.stage-top {
+  position: absolute; inset: 0 0 auto; display: grid; gap: .35rem; justify-items: start;
+  padding: clamp(.5rem, 1.2vw, 1rem) clamp(.7rem, 1.6vw, 1.4rem) clamp(1.5rem, 4vh, 3rem);
+  background: linear-gradient(#0c1430f2 0%, #0c1430c0 65%, #0c143000);
+}
+.stage-top .eyebrow { font-size: clamp(.55rem, 1.1vh, .72rem); padding: .1rem .6rem; }
+.stage-top h1 { color: var(--cream); font-size: clamp(1rem, 1.2vw + 1.6vh, 2.2rem); line-height: 1.12; text-shadow: 0 .1rem .4rem #0008; }
+.stage-top .answers { display: flex; flex-wrap: wrap; gap: .4rem; }
+.stage-top .answers li { background: #fff8ecee; box-shadow: none; }
+.stage-top .answer-static { min-height: 0; padding: .25rem .65rem .25rem .3rem; gap: .45rem; font-size: clamp(.8rem, .5vw + 1vh, 1.15rem); }
+.stage-top .letter { width: 1.6em; height: 1.6em; border-radius: .45em; font-size: .85em; }
+.stage-top .answers small { margin-left: .3rem; }
+.tv.phase-story .stage-top .answers li:not(.correct) { display: none; }
+.stage figcaption {
+  position: absolute; left: .8rem; bottom: .8rem; padding: .3rem .9rem; border-radius: 10rem;
+  background: var(--red); color: white; font: 600 clamp(.9rem, 1.8vh, 1.3rem) var(--display); box-shadow: 0 .3rem 1rem #0006;
+}
+.tv-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .45rem 1rem; padding: .5rem .9rem;
+  border-radius: 1rem; background: var(--cream); color: var(--ink);
+}
+.tv-bar .muted { color: var(--muted); }
+.tv-bar .primary, .tv-bar .secondary { min-height: 2.5rem; padding: .3rem 1rem; font-size: 1rem; }
+.tv-bar .story { display: flex; align-items: baseline; gap: 0 .7rem; padding: .25rem .8rem; }
+.tv-bar .story h2 { font-size: 1.05rem; }
+.tv-bar .timer { font-size: 1.9rem; }
+.tv-bar .story .muted { font-size: .85rem; color: var(--soft); }
+.score-strip { display: flex; align-items: center; gap: .6rem; margin-left: auto; min-width: 0; }
+.score-strip .eyebrow { flex: none; font-size: .6rem; padding: .1rem .5rem; }
+.tv-bar .scores { display: flex; flex-wrap: wrap; gap: .15rem .9rem; }
+.tv-bar .scores li { border: 0; padding: 0; gap: .3rem; font-size: .92rem; }
+.tv-bar .rank { min-width: 1.35rem; height: 1.35rem; font-size: .75rem; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .tv-bar { padding: .3rem .6rem; gap: .3rem .7rem; }
+  .tv-bar .primary, .tv-bar .secondary { min-height: 2.1rem; padding: .2rem .8rem; font-size: .88rem; }
+  .tv-bar .timer { font-size: 1.4rem; }
+  .tv-bar .story { padding: .1rem .6rem; }
+  .stage { border-width: .2rem; border-radius: .7rem; }
+  .story-length { gap: .3rem; font-size: .85rem; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .host-mode .lead .muted { display: none; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .host-mode .scores { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); column-gap: 1rem; gap: 0 1rem; }
+  .host-mode .scores li { padding: .1rem 0; font-size: .85rem; border-bottom-width: 1px; }
+  .host-mode .scores strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }

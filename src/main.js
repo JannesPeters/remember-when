@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import { createGame, MAX_PHOTOS, validPhoto, validQuestion } from './game.js'
+import { createGame, MAX_PHOTOS, STORY_OPTIONS, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { DEMO_PHONE, demoGame } from './demo.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
@@ -9,9 +9,9 @@ import heroArt from './hero.svg'
 import './style.css'
 
 const root = document.querySelector('#app')
-const url = new URL(location.href)
-let room = normalizeRoom(url.searchParams.get('raum') ?? '')
-let view = room ? 'join' : 'home'
+let room = ''
+let view = 'home'
+let current = ''
 let album = { id: crypto.randomUUID(), photos: [] }
 let identity = {}
 let host
@@ -26,7 +26,7 @@ let qr
 let drafts = []
 let editing = 0
 let joinName = ''
-let joinRoom = room
+let joinRoom = ''
 let demo = null
 
 function el(tag, attrs = {}, ...children) {
@@ -55,12 +55,21 @@ const pill = text => el('span', { class: 'pill' }, text)
 const label = (name, input) => el('label', { class: 'field' }, el('span', {}, name), input)
 const lead = (eyebrow, heading, text) => el('div', { class: 'lead' },
   el('p', { class: 'eyebrow' }, eyebrow), title('h1', heading), text && note(text))
-const go = target => {
+const paths = { home: '#/', prep: '#/album', edit: '#/album/edit', join: '#/join' }
+const navigate = (hash, replace = false) => {
   message = ''
-  view = target
-  render()
-  window.scrollTo(0, 0)
+  if (location.hash === hash) {
+    current = ''
+    return route()
+  }
+  if (replace) {
+    history.replaceState(null, '', hash)
+    return route()
+  }
+  location.hash = hash
 }
+const go = target => navigate(paths[target] ?? target)
+const parent = () => ({ edit: '#/album', player: '#/', host: '#/' })[view] ?? '#/'
 const setStatus = text => {
   if (status === text) return
   status = text
@@ -89,16 +98,14 @@ async function run(action, errorText) {
   }
 }
 
-const invite = code => {
-  const link = new URL(location.pathname, location.origin)
-  link.searchParams.set('raum', code)
-  return link.href
-}
+const invite = code => new URL(`${location.pathname}#/join/${code}`, location.origin).href
 
 async function openHost(game, creating = false) {
   qr = await QRCode.toDataURL(invite(game.room), { width: 260, margin: 2, errorCorrectionLevel: 'M' })
   if (creating) await saveHost(game)
   await save('active', { mode: 'host' })
+  current = `#/host/${game.room}`
+  history.replaceState(null, '', current)
   view = 'host'
   status = 'Raum wird geöffnet …'
   host = hostGame(game, receive, setStatus)
@@ -127,50 +134,99 @@ async function join(event) {
     await save('identities', nextIdentity)
     await save('active', { mode: 'player', room: code })
     identity = nextIdentity
-    room = code
-    history.replaceState(null, '', invite(code))
-    openPlayer(identity[code])
+    navigate(`#/join/${code}`, true)
   }, 'Beitritt konnte nicht gespeichert werden. Prüfe den lokalen Speicher.')
 }
 
-function leave(target) {
-  return run(async () => {
+const leave = target => navigate(paths[target])
+const startDemo = () => navigate('#/demo')
+const toggleDemoPhone = () => navigate(view === 'host' ? '#/demo/phone' : '#/demo')
+const endDemo = () => navigate('#/')
+const startHost = () => navigate('#/host')
+
+function parse(hash) {
+  const [name = '', code = ''] = hash.replace(/^#\/?/, '').split('/')
+  return { name, code: normalizeRoom(code) }
+}
+
+async function teardown(next) {
+  if (demo && next.name !== 'demo') {
+    demo.stop()
+    demo = host = connection = state = null
+  }
+  if (host && !demo && !(next.name === 'host' && next.code === state?.room)) {
+    host.stop()
+    host = state = null
     await save('active', null)
-    connection?.stop()
-    host?.stop()
-    connection = host = demo = null
-    state = null
-    status = ''
-    go(target)
-  }, 'Das Spiel konnte nicht geschlossen werden. Prüfe den lokalen Speicher.')
+  }
+  if (connection && !demo && !(next.name === 'join' && next.code === room)) {
+    connection.stop()
+    connection = state = null
+    room = ''
+    await save('active', null)
+  }
 }
 
-function startDemo() {
-  message = status = ''
-  room = null
-  demo = demoGame(receive)
-  host = connection = demo
-  go('host')
+let routing = Promise.resolve()
+function route() {
+  routing = routing.then(applyRoute).catch(error => {
+    console.error(error)
+    message = 'Diese Seite konnte nicht geöffnet werden. Prüfe den lokalen Speicher und lade die Seite neu.'
+    render()
+  })
+  return routing
 }
 
-function toggleDemoPhone() {
-  const phone = view === 'host'
-  view = phone ? 'player' : 'host'
-  demo.view(phone ? DEMO_PHONE : null)
-  window.scrollTo(0, 0)
-}
-
-function endDemo() {
-  demo.stop()
-  demo = host = connection = state = null
-  go('home')
-}
-
-function startHost() {
-  return run(async () => {
-    const game = await loadHost()
-    await openHost(game ?? createGame(newRoom()), !game)
-  }, 'Der Raum konnte nicht geöffnet werden. Prüfe den lokalen Speicher und lade die Seite neu.')
+async function applyRoute() {
+  const hash = location.hash || '#/'
+  if (hash === current) return
+  const next = parse(hash)
+  const hosting = host && !demo && state && state.phase !== 'final'
+  if (hosting && !(next.name === 'host' && next.code === state.room) &&
+      !confirm('Spielleitung verlassen? Das Spiel bleibt gespeichert. Über „Spielleitung öffnen“ oder die Adresse dieses Raums geht es später weiter.')) {
+    history.pushState(null, '', current)
+    return
+  }
+  const previous = current
+  current = hash
+  if (parse(previous).name !== next.name || parse(previous).code !== next.code) window.scrollTo(0, 0)
+  await teardown(next)
+  if (next.name === 'album') {
+    view = hash === '#/album/edit' && drafts[editing] ? 'edit' : 'prep'
+    if (view === 'prep' && hash !== '#/album') history.replaceState(null, '', current = '#/album')
+  } else if (next.name === 'join') {
+    if (next.code && connection && room === next.code) view = 'player'
+    else if (validRoom(next.code) && identity[next.code]) {
+      room = joinRoom = next.code
+      await save('active', { mode: 'player', room })
+      openPlayer(identity[room])
+    } else {
+      if (next.code) joinRoom = next.code
+      view = 'join'
+    }
+  } else if (next.name === 'host') {
+    if (!(host && state?.room === next.code)) {
+      status = 'Raum wird geöffnet …'
+      view = 'host'
+      render()
+      const saved = await loadHost()
+      const game = !next.code || saved?.room === next.code ? saved : validRoom(next.code) ? createGame(next.code) : null
+      await openHost(game ?? createGame(newRoom()), game !== saved || !saved)
+    } else view = 'host'
+  } else if (next.name === 'demo') {
+    if (!demo) {
+      status = ''
+      demo = demoGame(receive)
+      host = connection = demo
+    }
+    const phone = next.code === 'PHONE' || hash === '#/demo/phone'
+    view = phone ? 'player' : 'host'
+    demo.view(phone ? DEMO_PHONE : null)
+  } else {
+    if (hash !== '#/') history.replaceState(null, '', current = '#/')
+    view = 'home'
+  }
+  render()
 }
 
 function home() {
@@ -258,6 +314,7 @@ function prep() {
 
 function editor() {
   const photo = drafts[editing]
+  if (!photo) return prep()
   return [lead('Fotoalbum', 'Fragen zum Foto', drafts.length > 1 ? `Foto ${editing + 1} von ${drafts.length}` :
     'Markiere für jede Frage genau eine richtige Antwort.'),
     el('img', { class: 'edit-photo', src: photo.image, alt: 'Ausgewähltes Albumfoto' }),
@@ -320,6 +377,11 @@ function hostLobby() {
         state.players.length ? el('ul', { class: 'roster' }, state.players.map(p => el('li', {},
           el('strong', {}, p.name), pill(!online.has(p.id) ? 'Nicht verbunden' : p.count ? photoCount(p.count) : 'Ohne Fotos'))))
           : note('Noch ist niemand im Raum.'),
+        el('div', { class: 'story-length', role: 'group', 'aria-label': 'Erzählzeit pro Foto' },
+          el('span', {}, 'Erzählzeit'),
+          STORY_OPTIONS.map(ms => el('button', { type: 'button', class: ms === state.storyMs ? 'chip active' : 'chip',
+            'aria-pressed': String(ms === state.storyMs), 'data-focus': `story-${ms}`,
+            onclick: () => host.dispatch('story-length', { ms }) }, `${ms / 1000} s`))),
         button('Spiel starten', () => host.dispatch('start'), { disabled: ready < 2 || !photos }),
         ready >= 2 && !photos ? el('p', { class: 'notice' }, 'Noch keine Fotos im Spiel. Mindestens eine Person braucht ein Album mit Fotos.')
           : note(`${photoCount(photos)} im Spiel. Zum Start braucht ihr mindestens zwei Personen und ein Foto.`)))]
@@ -351,13 +413,21 @@ function roundView(isHost) {
         { secondary: true, disabled: remaining === 0 && state.timer.deadline !== null }),
       button('+30 Sekunden', () => host.dispatch('extend'), { secondary: true }),
       button('Weiter', () => host.dispatch('next')))
-  return [el('div', { class: `round phase-${phase}${isHost ? ' host-round' : ''}` },
-    isHost && el('figure', { class: 'photo-frame' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }),
+  const story = phase === 'story' && el('div', { class: 'story' }, title('h2', `${r.owner} erzählt`),
+    el('p', { class: 'timer', 'data-timer': true, role: 'timer' }, formatTimer(remaining)),
+    note(state.timer.deadline === null ? 'Pausiert' : 'Die Bühne gehört der Geschichte.'))
+  if (isHost) return [el('div', { class: `tv phase-${phase}` },
+    el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }),
+      el('div', { class: 'stage-top' }, el('p', { class: 'eyebrow' }, `Frage ${state.index + 1} von ${state.total}`),
+        title('h1', r.text), options),
       revealed && el('figcaption', {}, `Dieses Foto gehört ${r.owner}.`)),
+    el('div', { class: 'tv-bar' }, story,
+      phase === 'question' && note(`${r.answered} von ${r.eligible} haben geantwortet.`),
+      controls,
+      revealed && el('div', { class: 'score-strip' }, el('span', { class: 'eyebrow' }, 'Punkte'), scoreTable(state.players))))]
+  return [el('div', { class: `round phase-${phase}` },
     panel(lead(`Frage ${state.index + 1} von ${state.total}`, r.text),
-      phase === 'story' && el('div', { class: 'story' }, title('h2', `${r.owner} erzählt`),
-        el('p', { class: 'timer', 'data-timer': true, role: 'timer' }, formatTimer(remaining)),
-        note(state.timer.deadline === null ? 'Pausiert' : 'Die Bühne gehört der Geschichte.')),
+      story,
       !isHost && revealed && phase !== 'story' && pill(`Foto von ${r.owner}`),
       !isHost && r.own && !revealed && note('Das ist dein Foto. Du setzt bei dieser Frage aus.'),
       options,
@@ -398,9 +468,14 @@ async function openHostAfterFinish() {
 
 function render() {
   const focus = document.activeElement?.dataset.focus
+  const tv = view === 'host' && ['question', 'reveal', 'story'].includes(state?.phase)
+  root.className = tv ? 'host-mode tv-mode' : view === 'host' ? 'host-mode' : ''
   root.replaceChildren(el('header', { class: 'site-header' }, el('div', { class: 'header-inner' },
-    el('span', { class: 'brand' }, el('span', { class: 'brand-icon', 'aria-hidden': 'true' }, '★'), 'Weißt du noch?'),
-    ['join', 'prep'].includes(view) && button('Startseite', () => go('home'), { secondary: true }),
+    el('div', { class: 'brand-row' },
+      view !== 'home' && el('button', { type: 'button', class: 'back', 'aria-label': 'Zurück', title: 'Zurück',
+        'data-focus': 'back', onclick: () => navigate(demo && view === 'player' ? '#/demo' : demo ? '#/' : parent()) }, '←'),
+      el('a', { class: 'brand', href: '#/', 'aria-label': 'Weißt du noch? – zur Startseite' },
+        el('span', { class: 'brand-icon', 'aria-hidden': 'true' }, '★'), 'Weißt du noch?')),
     demo ? el('div', { class: 'actions' }, pill('Demo'),
       button(view === 'host' ? 'Handy-Ansicht' : 'TV-Ansicht', toggleDemoPhone, { secondary: true }),
       button('Beenden', endDemo, { secondary: true })) : [
@@ -429,13 +504,12 @@ async function init() {
     const [storedAlbum, storedIdentity, active] = await Promise.all([load('album'), load('identities'), load('active')])
     album = storedAlbum ?? album
     identity = storedIdentity ?? identity
-    if (!room && active?.mode === 'host') await startHost()
-    if (active?.mode === 'player' && (!room || room === active.room) && identity[active.room]) {
-      room = active.room
-      joinRoom = room
-      openPlayer(identity[room])
-    }
-    render()
+    const legacy = normalizeRoom(new URL(location.href).searchParams.get('raum') ?? '')
+    const start = legacy ? `#/join/${legacy}` : location.hash && location.hash !== '#/' ? location.hash
+      : active?.mode === 'host' ? '#/host' : active?.mode === 'player' && identity[active.room] ? `#/join/${active.room}` : '#/'
+    history.replaceState(null, '', `${location.pathname}${start}`)
+    window.addEventListener('hashchange', route)
+    await route()
   } catch (error) {
     console.error(error)
     root.replaceChildren(el('main', { class: 'main narrow' },
