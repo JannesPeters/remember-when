@@ -74,22 +74,23 @@ export function transition(game, action, now = Date.now(), random = Math.random)
     case 'reveal': {
       if (game.phase !== 'question' || (action.index !== undefined && action.index !== game.index)) break
       const { question } = currentPhoto(game)
-      const { owner, photo } = round(game)
-      const entry = { owner, photo, answers: game.answers, times: game.times ?? {}, correct: question.correct }
+      const { owner, photo, question: asked } = round(game)
+      const entry = { owner, photo, question: asked, answers: game.answers, times: game.times ?? {}, correct: question.correct }
       return { ...game, phase: 'reveal', log: [...(game.log ?? []), entry], players: game.players.map(p =>
         game.answers[p.id] === question.correct ? { ...p, score: p.score + 1 } : p) }
     }
     case 'story': {
       if (game.phase !== 'reveal' || !lastQuestionOfPhoto(game)) break
-      return { ...game, phase: 'story', storyAt: now, timer: { deadline: now + (game.storyMs ?? STORY_MS), remaining: null } }
+      return { ...game, phase: 'story', storyAt: now, pausedMs: 0, timer: { deadline: now + (game.storyMs ?? STORY_MS), remaining: null } }
     }
     case 'pause': {
       if (game.phase !== 'story' || game.timer.deadline === null || game.timer.deadline <= now) break
-      return { ...game, timer: { deadline: null, remaining: game.timer.deadline - now } }
+      return { ...game, pausedAt: now, timer: { deadline: null, remaining: game.timer.deadline - now } }
     }
     case 'resume': {
       if (game.phase !== 'story' || game.timer.remaining === null) break
-      return { ...game, timer: { deadline: now + game.timer.remaining, remaining: null } }
+      return { ...game, pausedMs: (game.pausedMs ?? 0) + now - (game.pausedAt ?? now), pausedAt: undefined,
+        timer: { deadline: now + game.timer.remaining, remaining: null } }
     }
     case 'extend': {
       if (game.phase !== 'story') break
@@ -101,11 +102,14 @@ export function transition(game, action, now = Date.now(), random = Math.random)
     case 'next': {
       if (game.phase !== 'story' && game.phase !== 'reveal') break
       const { owner, photo } = round(game)
+      // Talk time stops at the timer's end and excludes paused time.
+      const end = game.timer?.deadline === null ? game.pausedAt ?? now : Math.min(now, game.timer?.deadline ?? now)
       const stories = game.phase === 'story' && game.storyAt !== undefined
-        ? [...(game.stories ?? []), { owner, photo, ms: now - game.storyAt }] : game.stories
+        ? [...(game.stories ?? []), { owner, photo, ms: Math.max(0, end - game.storyAt - (game.pausedMs ?? 0)) }] : game.stories
       return game.index + 1 === game.rounds.length
-        ? { ...game, phase: 'final', answers: {}, times: {}, timer: null, stories }
-        : { ...game, phase: 'question', index: game.index + 1, answers: {}, times: {}, timer: null, stories, askedAt: now }
+        ? { ...game, phase: 'final', answers: {}, times: {}, timer: null, stories, pausedAt: undefined }
+        : { ...game, phase: 'question', index: game.index + 1, answers: {}, times: {}, timer: null, stories, askedAt: now,
+          pausedAt: undefined }
     }
   }
   return game

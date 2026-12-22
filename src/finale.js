@@ -3,6 +3,7 @@ import './finale.css'
 const COLORS = ['#fcc531', '#e5383b', '#4fc08a', '#fff8ec']
 const AVATAR = ['#e5383b', '#7a8aa8', '#2f8a5f', '#c88f0e', '#7c5cc4', '#d0607a']
 let startedAt = null
+let scrolled = 0
 
 const points = n => `${n} ${n === 1 ? 'Punkt' : 'Punkte'}`
 
@@ -31,14 +32,40 @@ export function finaleView(el, state, isHost, actions, avatar = p => p.avatar ? 
     el('div', { class: `finale-main${facts.length ? '' : ' solo'}` },
       el('section', { class: 'panel podium-card' }, el('div', { class: 'podium', 'aria-label': 'Siegertreppchen' },
         order.map(([p, place]) => step(p, place)))),
-      facts.length > 0 && el('section', { class: 'panel facts' }, el('h2', {}, 'Wusstet ihr schon?'),
-        facts.map(f => el('div', { class: 'fact' }, el('span', { class: 'ico', 'aria-hidden': 'true' }, f.icon),
-          el('div', {}, el('b', {}, f.title), el('span', {}, f.text)),
-          f.image && el('img', { class: 'thumb', src: f.image, alt: '' }))))),
+      facts.length > 0 && el('section', { class: 'panel facts' }, el('h2', {}, 'Wusstet ihr schon?'), factList(el, facts, isHost))),
     el('div', { class: 'finale-foot' },
       rest.length > 0 && el('ol', { class: 'others', 'aria-label': 'Weitere Plätze' }, rest.map(p => el('li', {},
         el('span', { class: 'rank' }, String(rank(p))), el('strong', {}, p.avatar ? `${p.avatar} ${p.name}` : p.name), el('span', {}, points(p.score))))),
       actions))
 }
 
-export const resetFinale = () => { startedAt = null }
+const fact = (el, f, i, copy) => el('div', { class: 'fact', style: `--i:${i}`, 'aria-hidden': copy ? 'true' : null },
+  el('span', { class: 'ico', 'aria-hidden': 'true' }, f.icon),
+  el('div', {}, el('b', {}, f.title), el('span', {}, f.text)),
+  f.image && el('img', { class: 'thumb', src: f.image, alt: '' }))
+
+// Facts beyond the box scroll: the TV loops them slowly (nobody can scroll a TV), phones show four and scroll by touch.
+function factList(el, facts, isHost) {
+  const track = el('div', { class: 'fact-track' }, facts.map((f, i) => fact(el, f, i)))
+  const hint = () => list.classList.toggle('more', list.scrollTop + list.clientHeight < list.scrollHeight - 1)
+  const list = el('div', { class: 'fact-list', onscroll: () => { scrolled = list.scrollTop; hint() } }, track)
+  const measure = () => {
+    if (!list.isConnected) return observer.disconnect()
+    if (list.classList.contains('loop')) return
+    if (!isHost) {
+      const fourth = track.children[3]
+      list.style.maxHeight = facts.length > 4 && fourth ? `${fourth.offsetTop + fourth.offsetHeight}px` : ''
+      list.scrollTop = scrolled
+    }
+    if (list.scrollHeight > list.clientHeight + 1 && isHost && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      track.append(...facts.map((f, i) => fact(el, f, i, true)))
+      list.style.setProperty('--n', facts.length)
+      list.classList.add('loop')
+    } else hint()
+  }
+  const observer = new ResizeObserver(measure)
+  observer.observe(list)
+  return list
+}
+
+export const resetFinale = () => { startedAt = null; scrolled = 0 }
