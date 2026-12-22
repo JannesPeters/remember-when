@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build --base=./",
-    "test": "node --test test/game.test.js",
+    "test": "node --test test/game.test.js test/finale.test.js",
     "test:browser": "node test/browser.js"
   },
   "dependencies": {
