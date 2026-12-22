@@ -100,3 +100,13 @@ test('finale shows at most eight facts and only real ones with tiny data', () =>
   assert.ok(facts.length >= 3 && facts.length <= 8)
   assert.ok(facts.every(f => f.icon && f.title && f.text))
 })
+
+test('the score race replays logged points, including half points, 2× and the extra-hard owner bonus', () => {
+  const partial = { ...entry('a', { b: '0,2', c: '0' }), correct: '0,2', points: { b: 1, c: 0.5 }, ownerPoints: 0 }
+  assert.equal(find(candidates(game(['a', 'b', 'c'], [partial])), 'Fotofinish').text, 'B gewinnt mit 0,5 Punkten Vorsprung')
+  const hard = { ...entry('a', { b: 1, c: 2 }), points: { b: 0, c: 0 }, ownerPoints: 2 }
+  const double = { ...entry('c', { a: 1, b: 0 }), points: { a: 0, b: 2 }, ownerPoints: 0 }
+  const facts = candidates(game(['a', 'b', 'c'], [hard, double]))
+  assert.equal(find(facts, 'Kopf an Kopf').text, 'A und B gleichauf')
+  assert.equal(find(facts, 'Fotofinish'), undefined)
+})
