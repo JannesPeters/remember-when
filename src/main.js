@@ -380,7 +380,7 @@ function tvLeaderboard(players, results, correct) {
   const before = player => player.score - Number(gained.has(player.id))
   const previous = [...players].sort((a, b) => before(b) - before(a))
   const current = [...players].sort((a, b) => b.score - a.score)
-  return el('aside', { class: 'tv-card tv-board' }, title('h2', 'Punktestand'),
+  return el('div', { class: 'tv-board' }, title('h2', 'Punktestand'),
     el('ol', { class: 'tv-list' }, current.map(p => {
       const oldRank = previous.findIndex(other => before(other) === before(p)) + 1
       const rank = current.findIndex(other => other.score === p.score) + 1
@@ -422,7 +422,8 @@ function animateTvLeaderboard() {
 }
 
 function tvRoundView({ phase, round: r, players, index, total }, options, story, controls) {
-  const stage = () => el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }))
+  const stage = caption => el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }),
+    caption && el('figcaption', {}, face(r.ownerAvatar), caption))
   const screen = (...children) => [el('div', { class: `tv phase-${phase}${players.length > 8 ? ' tv-dense' : ''}` }, children)]
   if (phase === 'story') return screen(stage(), el('div', { class: 'tv-bar' }, story, controls))
 
@@ -430,8 +431,7 @@ function tvRoundView({ phase, round: r, players, index, total }, options, story,
   if (phase === 'question') {
     const pending = players.filter(p => p.id !== r.ownerId && online.has(p.id) && !r.answeredBy.includes(p.id)).length
     return screen(
-      el('section', { class: 'tv-card tv-question' }, heading, title('h1', r.text), options, controls),
-      el('div', { class: 'tv-question-side' }, stage(), el('section', { class: 'tv-card tv-roster' },
+      el('section', { class: 'tv-card tv-question' }, heading, title('h1', r.text), options, el('div', { class: 'tv-roster' },
         title('h2', `${r.answered} von ${r.answered + pending} haben geantwortet.`),
         el('small', { class: 'tv-status-key', 'aria-hidden': 'true' },
           '✓ Geantwortet · ○ Offen · – Setzt aus · × Nicht verbunden'),
@@ -444,7 +444,8 @@ function tvRoundView({ phase, round: r, players, index, total }, options, story,
             el('strong', { title: p.name }, face(p.avatar), p.name),
             el('small', {}, el('span', { class: 'tv-status-icon', 'aria-hidden': 'true', title: label }, icon),
               el('span', { class: 'tv-status-label' }, label)))
-        })))))
+        }))), controls),
+      stage())
   }
 
   const results = r.results
@@ -458,16 +459,19 @@ function tvRoundView({ phase, round: r, players, index, total }, options, story,
         el('span', {}, `${answerLetter(r.correct)} · ${r.options[r.correct]}`)),
       el('ul', { class: 'tv-answer-key', 'aria-label': 'Weitere Antwortmöglichkeiten' },
         r.options.map((text, i) => i !== r.correct && el('li', {}, `${answerLetter(i)} · ${text}`))),
-      el('ul', { class: 'tv-list tv-results', 'aria-label': 'Antworten und Antwortzeiten' }, sorted.map(p => {
-        const answer = byPlayer.get(p.id)
-        const label = answer ? answerLetter(answer.choice) : p.id === r.ownerId ? 'Setzt aus' : 'Keine Antwort'
-        return el('li', {}, el('strong', { title: p.name }, face(p.avatar), p.name),
-          el('span', { class: answer?.choice === r.correct ? 'tv-answered' : null,
-            title: answer ? r.options[answer.choice] : null }, label),
-          answer && el('time', {}, answer.ms === null ? '–' : `${answerSeconds.format(answer.ms / 1000)} s`))
-      })),
-      el('div', { class: 'tv-reveal-actions' }, el('small', {}, face(r.ownerAvatar), `Foto von ${r.owner}`), controls)),
-    tvLeaderboard(players, results, r.correct))
+      el('div', { class: 'tv-reveal-lists' },
+        el('div', { class: 'tv-answers-given' }, title('h2', 'Antworten'),
+          el('ul', { class: 'tv-list tv-results', 'aria-label': 'Antworten und Antwortzeiten' }, sorted.map(p => {
+            const answer = byPlayer.get(p.id)
+            const label = answer ? answerLetter(answer.choice) : p.id === r.ownerId ? 'Setzt aus' : 'Keine Antwort'
+            return el('li', {}, el('strong', { title: p.name }, face(p.avatar), p.name),
+              el('span', { class: answer?.choice === r.correct ? 'tv-answered' : null,
+                title: answer ? r.options[answer.choice] : null }, label),
+              answer && el('time', {}, answer.ms === null ? '–' : `${answerSeconds.format(answer.ms / 1000)} s`))
+          }))),
+        tvLeaderboard(players, results, r.correct)),
+      el('div', { class: 'tv-reveal-actions' }, controls)),
+    stage(`Foto von ${r.owner}`))
 }
 
 function hostLobby() {
