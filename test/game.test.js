@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { finishDemoGame } from '../src/demo.js'
 import { createGame, everyoneAnswered, snapshot, STORY_MS, transition } from '../src/game.js'
 
 const question = { text: 'Wo war das?', options: ['Am Meer', 'Im Wald', 'Zu Hause'], correct: 0 }
@@ -14,6 +15,47 @@ function lobby(double = false) {
   game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: photos(double) })
   return send(game, 'deck', { id: 'b', deckId: 'b1', photos: photos() })
 }
+
+test('demo fast-forward fills all answers and records one varied story per photo', () => {
+  const samples = [0.2, 0.8, 0.1, 0.5, 0.9, 0.3, 0.7]
+  let i = 0
+  const game = finishDemoGame(lobby(true), 1000, () => samples[i++ % samples.length])
+  assert.equal(game.phase, 'final')
+  assert.equal(game.log.length, 30)
+  assert.equal(game.stories.length, 20)
+  const answerTimes = []
+  for (const { owner, answers, times, correct } of game.log) {
+    assert.deepEqual(Object.keys(answers).sort(), ['a', 'b', 'c'].filter(id => id !== owner))
+    for (const ms of Object.values(times)) {
+      assert.ok(ms >= 1000 && ms < 4000)
+      answerTimes.push(ms)
+    }
+    assert.equal(correct, 0)
+  }
+  assert.ok(new Set(answerTimes).size > 1)
+  assert.ok(game.stories.every(({ ms }) => ms > 0 && ms <= STORY_MS))
+  assert.ok(new Set(game.stories.map(({ ms }) => ms)).size > 1)
+  const totalScore = game.players.reduce((sum, p) => sum + p.score, 0)
+  assert.ok(totalScore > 0 && totalScore < 60)
+})
+
+test('demo fast-forward preserves answered questions, earned scores and paused story time', () => {
+  const started = send(lobby(), 'start')
+  const answered = send(started, 'answer', { id: 'b', index: 0, choice: 0 }, 2500)
+  const finishedQuestion = finishDemoGame(answered, 3000, () => 0.9)
+  assert.equal(finishedQuestion.log[0].answers.b, 0)
+  assert.equal(finishedQuestion.log[0].times.b, 1500)
+  assert.equal(finishedQuestion.players.find(p => p.id === 'b').score, 1)
+
+  const revealed = send(answered, 'reveal', {}, 3000)
+  const story = send(revealed, 'story', {}, 4000)
+  const paused = send(story, 'pause', {}, 9000)
+  const finishedStory = finishDemoGame(paused, 30000, () => 0.9)
+  assert.deepEqual(finishedStory.log[0], revealed.log[0])
+  assert.equal(finishedStory.players.find(p => p.id === 'b').score, 1)
+  assert.equal(finishedStory.stories[0].ms, 5000)
+  assert.equal(finishDemoGame(finishedStory), finishedStory)
+})
 
 test('players without photos join the shuffled game and one photo in total is enough to start', () => {
   const state = lobby()

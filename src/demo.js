@@ -1,4 +1,4 @@
-import { createGame, currentPhoto, everyoneAnswered, REVEAL_DELAY_MS, snapshot, transition } from './game.js'
+import { createGame, currentPhoto, everyoneAnswered, lastQuestionOfPhoto, REVEAL_DELAY_MS, snapshot, transition } from './game.js'
 
 export const DEMO_PHONE = 'demo-oma'
 
@@ -114,6 +114,38 @@ function draw(scene) {
   return canvas.toDataURL('image/jpeg', 0.8)
 }
 
+function botAnswer(question, random = Math.random) {
+  const wrong = question.options.map((_, i) => i).filter(i => i !== question.correct)
+  const choice = random() < 0.6 ? question.correct : wrong[Math.floor(random() * wrong.length)]
+  return { choice, delay: 1000 + Math.floor(random() * 3000) }
+}
+
+export function finishDemoGame(game, now = Date.now(), random = Math.random) {
+  game = transition(game, { type: 'start' }, now, random)
+  while (game.phase === 'question' || game.phase === 'reveal' || game.phase === 'story') {
+    if (game.phase === 'question') {
+      const { player, question } = currentPhoto(game)
+      const { index } = game
+      let latest = now
+      for (const { id } of game.players) {
+        if (id === player.id || Object.hasOwn(game.answers, id)) continue
+        const { choice, delay } = botAnswer(question, random)
+        const answeredAt = now + delay
+        game = transition(game, { type: 'answer', id, index, choice }, answeredAt)
+        latest = Math.max(latest, answeredAt)
+      }
+      now = latest + REVEAL_DELAY_MS
+      game = transition(game, { type: 'reveal', index }, now)
+    }
+    if (game.phase === 'reveal' && lastQuestionOfPhoto(game)) {
+      game = transition(game, { type: 'story' }, now)
+      now += Math.round((game.timer.deadline - now) * (0.25 + 0.75 * random()))
+    }
+    game = transition(game, { type: 'next' }, now)
+  }
+  return game
+}
+
 export function demoGame(onState) {
   let game = createGame('DEMO')
   let viewer = null
@@ -125,6 +157,10 @@ export function demoGame(onState) {
   const later = (ms, run) => {
     const timer = setTimeout(() => { timers.delete(timer); if (!stopped) run() }, ms)
     timers.add(timer)
+  }
+  const clearTimers = () => {
+    for (const timer of timers) clearTimeout(timer)
+    timers.clear()
   }
   const apply = action => {
     const next = transition(game, action)
@@ -143,10 +179,8 @@ export function demoGame(onState) {
     const { question, player } = currentPhoto(game)
     for (const p of players) {
       if (p.id === player.id) continue
-      const right = Math.random() < 0.6
-      const wrong = [0, 1, 2].filter(i => i !== question.correct)
-      const choice = right ? question.correct : wrong[Math.floor(Math.random() * 2)]
-      later(1000 + Math.random() * 3000, () => apply({ type: 'answer', id: p.id, index, choice }))
+      const { choice, delay } = botAnswer(question)
+      later(delay, () => apply({ type: 'answer', id: p.id, index, choice }))
     }
   }
 
@@ -161,14 +195,19 @@ export function demoGame(onState) {
   return {
     dispatch: (type, data) => apply({ ...data, type }),
     answer: (index, choice) => apply({ type: 'answer', id: DEMO_PHONE, index, choice }),
+    finish() {
+      if (stopped || game.phase === 'final') return
+      clearTimers()
+      game = finishDemoGame(game)
+      emit()
+    },
     view(id) {
       viewer = id
       emit()
     },
     stop() {
       stopped = true
-      for (const timer of timers) clearTimeout(timer)
-      timers.clear()
+      clearTimers()
     },
   }
 }
