@@ -1,32 +1,38 @@
-import { createGame, currentPhoto, everyoneAnswered, lastQuestionOfPhoto, REVEAL_DELAY_MS, snapshot, transition } from './game.js'
+import { createGame, currentPhoto, everyoneAnswered, lastQuestionOfPhoto, modeOf, OWNER_QUESTION, REVEAL_DELAY_MS, roundOptions, snapshot,
+  transition } from './game.js'
 
 export const DEMO_PHONE = 'demo-oma'
 
-const ask = (text, options, correct = 0) => ({ text, options, correct })
+const ask = (text, options, correct = 0, extra = {}) => ({ mode: 'single', text, options, correct, ...extra })
+const multi = (text, options, correct, extra = {}) => ({ mode: 'multi', text, options, correct, ...extra })
+const truth = (text, correct, extra = {}) => ({ mode: 'truefalse', text, correct, ...extra })
+const owner = (extra = {}) => ({ mode: 'owner', text: OWNER_QUESTION, ...extra })
+const hard = { hard: true }
+// [scene, question, photo extras]; every player has at most one 2× photo and one extra hard question.
 const players = [
   { id: 'demo-oma', name: 'Oma', avatar: '🦉', photos: [
-    ['beach', ask('Wo haben wir diesen Sommer verbracht?', ['An der Ostsee', 'Am Gardasee', 'Auf Mallorca'])],
-    ['cake', ask('Welcher Geburtstag wurde hier gefeiert?', ['Opas 70.', 'Lenas 10.', 'Omas 60.'], 2)],
+    ['beach', ask('Wo haben wir diesen Sommer verbracht?', ['An der Ostsee', 'Am Gardasee', 'Auf Mallorca'], 0, hard)],
+    ['cake', multi('Wer war bei diesem Geburtstag dabei?', ['Opa', 'Lena', 'Onkel Ben'], [0, 2])],
   ] },
   { id: 'demo-opa', name: 'Opa', avatar: '🐻', photos: [
-    ['mountain', ask('Wer ist bei dieser Wanderung zuerst oben angekommen?', ['Opa', 'Der Hund', 'Lena'], 1)],
-    ['snow', ask('In welchem Winter lag so viel Schnee?', ['1987', '2010', '1999'])],
+    ['mountain', ask('Wer ist bei dieser Wanderung zuerst oben angekommen?', ['Opa', 'Der Hund', 'Lena'], 1), { double: true }],
+    ['snow', truth('In diesem Winter fiel eine Woche lang die Schule aus.', 0)],
   ] },
   { id: 'demo-lena', name: 'Lena', avatar: '🦄', photos: [
-    ['tree', ask('Was war an diesem Weihnachten anders?', ['Der Baum fiel um', 'Es gab Fondue', 'Wir waren im Urlaub'])],
-    ['garden', ask('Was ist aus diesem Beet geworden?', ['Kürbisse', 'Ein Teich', 'Ein Fußballtor'], 1)],
+    ['tree', owner()],
+    ['garden', multi('Was wuchs in diesem Beet?', ['Kürbisse', 'Erdbeeren', 'Kakteen'], [0, 1]), { double: true }],
   ] },
   { id: 'demo-mama', name: 'Mama', avatar: '🦊', photos: [
-    ['tent', ask('Was ist in dieser Campingnacht passiert?', ['Das Zelt ist weggeflogen', 'Ein Igel kam zu Besuch', 'Es hat geschneit'], 1)],
-    ['balloons', ask('Wofür waren die vielen Luftballons?', ['Hochzeit', 'Einschulung', 'Silvester'])],
+    ['tent', ask('Was ist in dieser Campingnacht passiert?', ['Das Zelt ist weggeflogen', 'Ein Igel kam zu Besuch', 'Es hat geschneit'], 1, hard)],
+    ['balloons', truth('Die Luftballons waren für eine Hochzeit.', 1)],
   ] },
   { id: 'demo-papa', name: 'Papa', avatar: '🐧', photos: [
-    ['boat', ask('Wie hieß unser Leihboot?', ['Möwe', 'Seestern', 'Flotte Lotte'], 2)],
-    ['pizza', ask('Wer hat diese Pizza gebacken?', ['Papa', 'Onkel Ben', 'Lena'], 1)],
+    ['boat', owner(hard)],
+    ['pizza', multi('Was lag auf dieser Pizza?', ['Salami', 'Ananas', 'Pilze'], [0, 2]), { double: true }],
   ] },
   { id: 'demo-ben', name: 'Onkel Ben', avatar: '🎅', photos: [
-    ['bike', ask('Wohin ging die große Radtour?', ['Zum Bodensee', 'Nach Holland', 'Zur Oma'], 1)],
-    ['night', ask('Welches Jahr begrüßen wir hier?', ['2000', '2015', '1995'])],
+    ['bike', truth('Die große Radtour ging bis nach Holland.', 0), { double: true }],
+    ['night', ask('Welches Jahr begrüßen wir hier?', ['2000', '2015', '1995'], 0, hard)],
   ] },
 ]
 
@@ -114,9 +120,16 @@ function draw(scene) {
   return canvas.toDataURL('image/jpeg', 0.8)
 }
 
-function botAnswer(question, random = Math.random) {
-  const wrong = question.options.map((_, i) => i).filter(i => i !== question.correct)
-  const choice = random() < 0.6 ? question.correct : wrong[Math.floor(random() * wrong.length)]
+// Right about 60 % of the time; wrong multiple-choice answers are either a partial pick or include a wrong option.
+function botAnswer(game, question, owner, random = Math.random) {
+  const mode = modeOf(question)
+  const count = roundOptions(game, question).length
+  const correct = mode === 'owner' ? game.players.findIndex(p => p.id === owner) : question.correct
+  const pick = list => list[Math.floor(random() * list.length)]
+  const right = random() < 0.6
+  const wrong = Array.from({ length: count }, (_, i) => i).filter(i => mode === 'multi' ? !correct.includes(i) : i !== correct)
+  const choice = mode !== 'multi' ? (right ? correct : pick(wrong))
+    : right ? correct : correct.length > 1 && random() < 0.5 ? [pick(correct)] : [pick(wrong), correct[0]]
   return { choice, delay: 1000 + Math.floor(random() * 3000) }
 }
 
@@ -129,7 +142,7 @@ export function finishDemoGame(game, now = Date.now(), random = Math.random) {
       let latest = now
       for (const { id } of game.players) {
         if (id === player.id || Object.hasOwn(game.answers, id)) continue
-        const { choice, delay } = botAnswer(question, random)
+        const { choice, delay } = botAnswer(game, question, player.id, random)
         const answeredAt = now + delay
         game = transition(game, { type: 'answer', id, index, choice }, answeredAt)
         latest = Math.max(latest, answeredAt)
@@ -179,15 +192,15 @@ export function demoGame(onState) {
     const { question, player } = currentPhoto(game)
     for (const p of players) {
       if (p.id === player.id) continue
-      const { choice, delay } = botAnswer(question)
+      const { choice, delay } = botAnswer(game, question, player.id)
       later(delay, () => apply({ type: 'answer', id: p.id, index, choice }))
     }
   }
 
   for (const p of players) {
     game = transition(game, { type: 'join', id: p.id, name: p.name, avatar: p.avatar })
-    game = transition(game, { type: 'deck', id: p.id, deckId: `${p.id}-deck`, photos: p.photos.map(([scene, question], i) => ({
-      id: `${p.id}-${i}`, image: draw(scene), questions: [question],
+    game = transition(game, { type: 'deck', id: p.id, deckId: `${p.id}-deck`, photos: p.photos.map(([scene, question, extra = {}], i) => ({
+      id: `${p.id}-${i}`, image: draw(scene), questions: [question], ...extra,
     })) })
   }
   later(0, emit)
