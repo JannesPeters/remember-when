@@ -41,11 +41,11 @@ export function candidates(game) {
     const rated = [...pairs.values()].filter(p => p.total >= 2).map(p => ({ ...p, rate: p.right / p.total }))
     const weight = p => Math.min(1, p.total / 3)
     const best = rated.filter(p => p.rate >= 0.75).sort((a, b) => b.rate - a.rate || b.total - a.total)[0]
-    if (best) add('pair', best.rate * weight(best), '💞', 'Kennt sich aus',
-      `${name(best.id)} kennt ${of(best.owner)} Fotos am besten – ${best.right} von ${best.total}`, [best.id, best.owner])
+    if (best) add('pair', best.rate * weight(best), '💞', `Kennt ${name(best.owner)} am besten`,
+      `${name(best.id)} – ${best.right} von ${best.total} richtig`, [best.id, best.owner])
     const worst = rated.filter(p => p.rate <= 1 / 3).sort((a, b) => a.rate - b.rate || b.total - a.total)[0]
-    if (worst) add('pair', (1 - worst.rate) * weight(worst) * 0.9, '🙈', 'Noch Nachholbedarf',
-      `${name(worst.id)} und ${of(worst.owner)} Fotos – ${worst.right} von ${worst.total}`, [worst.id, worst.owner])
+    if (worst) add('pair', (1 - worst.rate) * weight(worst) * 0.9, '🙈', `Nachholbedarf bei ${name(worst.owner)}`,
+      `${name(worst.id)} – ${worst.right} von ${worst.total} richtig`, [worst.id, worst.owner])
 
     const overall = players.map(p => {
       const given = log.filter(e => Object.hasOwn(e.answers, p.id))
@@ -53,7 +53,7 @@ export function candidates(game) {
     }).filter(p => p.total >= 4).sort((a, b) => b.right / b.total - a.right / a.total)
     if (overall.length > 1 && overall[0].right / overall[0].total > overall[1].right / overall[1].total)
       add('pair', overall[0].right / overall[0].total * 0.6, '🔮', 'Gedankenleser',
-        `${name(overall[0].id)} lag bei ${overall[0].right} von ${overall[0].total} Fragen richtig`, [overall[0].id])
+        `${name(overall[0].id)} – ${overall[0].right} von ${overall[0].total} richtig`, [overall[0].id])
   }
 
   // Speed
@@ -62,10 +62,10 @@ export function candidates(game) {
     return { id: p.id, count: times.length, ms: times.length ? average(times) : 0 }
   }).filter(p => p.count >= 2).sort((a, b) => a.ms - b.ms)
   if (pace.length >= 2 && pace[0].count >= 3) {
-    add('speed', 0.7, '⚡', 'Blitzmerker', `${name(pace[0].id)} – im Schnitt ${seconds(pace[0].ms)} pro richtiger Antwort`, [pace[0].id])
+    add('speed', 0.7, '⚡', 'Blitzmerker', `${name(pace[0].id)} – im Schnitt ${seconds(pace[0].ms)}`, [pace[0].id])
     const slow = pace.at(-1)
-    if (slow.ms - pace[0].ms >= 1_000) add('speed', 0.45, '🐢', 'Gut Ding will Weile haben',
-      `${name(slow.id)} – im Schnitt ${seconds(slow.ms)}, aber richtig`, [slow.id])
+    if (slow.ms - pace[0].ms >= 1_000) add('speed', 0.45, '🐢', 'Lässt sich Zeit',
+      `${name(slow.id)} – ${seconds(slow.ms)}, aber richtig`, [slow.id])
   }
 
   // Streaks: a wrong or missing answer breaks the run; the player's own photos don't count.
@@ -80,7 +80,7 @@ export function candidates(game) {
     return { id: p.id, longest }
   }).sort((a, b) => b.longest - a.longest)
   if (streaks[0]?.longest >= 3 && streaks[0].longest > (streaks[1]?.longest ?? 0)) add('streak', Math.min(1, streaks[0].longest / 5),
-    '🔥', 'Lauf', `${name(streaks[0].id)} – ${streaks[0].longest} richtige Antworten in Folge`, [streaks[0].id])
+    '🔥', 'Lauf', `${name(streaks[0].id)} – ${streaks[0].longest} richtig in Folge`, [streaks[0].id])
 
   // Photos
   const rated = log.filter(e => Object.keys(e.answers).length).map(e => {
@@ -89,8 +89,8 @@ export function candidates(game) {
   }).map(e => ({ ...e, rate: e.right / e.given }))
   const tricky = rated.filter(e => e.given >= 2 && e.rate < 1).sort((a, b) => a.rate - b.rate)[0]
   if (tricky) add('photo', 1 - tricky.rate, '🤯', 'Kniffligstes Foto', tricky.rate === 0
-    ? `Niemand lag richtig – ${of(tricky.owner)} Foto`
-    : `Nur ${Math.round(tricky.rate * 100)} % richtig – ${of(tricky.owner)} Foto`, [tricky.owner], tricky)
+    ? `Niemand richtig – ${of(tricky.owner)} Foto`
+    : `${Math.round(tricky.rate * 100)} % richtig – ${of(tricky.owner)} Foto`, [tricky.owner], tricky)
   const easy = rated.find(e => e.rate === 1 && e.given >= 2)
   if (easy) add('photo', 0.5, '🎯', 'Von allen erraten', `${of(easy.owner)} Foto`, [easy.owner], easy)
   const option = e => players.find(p => p.id === e.owner)?.photos.find(p => p.id === e.photo)?.questions[e.question ?? 0]?.options
@@ -100,12 +100,12 @@ export function candidates(game) {
     return { ...e, choice: top.c, n: top.n, share: top.n / e.given }
   }).filter(e => e.given >= 2 && e.share > 0.5 && option(e)?.[e.choice]).sort((a, b) => b.share - a.share)[0]
   if (astray) add('photo', 0.6 + astray.share * 0.4, '🙃', 'Alle auf dem Holzweg',
-    `${astray.n} von ${astray.given} tippten „${short(option(astray)[astray.choice])}“`, [astray.owner], astray)
+    `${astray.n} von ${astray.given} tippten „${short(option(astray)[astray.choice], 20)}“`, [astray.owner], astray)
   const byOwner = new Map()
   for (const e of rated) byOwner.set(e.owner, [...(byOwner.get(e.owner) ?? []), e.rate])
   const puzzler = [...byOwner].map(([id, rates]) => ({ id, rate: average(rates) })).sort((a, b) => a.rate - b.rate)[0]
   if (puzzler && byOwner.size > 1 && puzzler.rate < 0.75)
-    add('photo', (1 - puzzler.rate) * 0.7, '🧩', 'Rätselmeister', `${of(puzzler.id)} Fotos haben am meisten verwirrt`, [puzzler.id])
+    add('photo', (1 - puzzler.rate) * 0.7, '🧩', 'Rätselmeister', `${of(puzzler.id)} Fotos waren am kniffligsten`, [puzzler.id])
 
   // Stories: talk time per photo owner, without paused time.
   const talk = new Map()
@@ -117,7 +117,7 @@ export function candidates(game) {
   if (talkers.length >= 2) {
     const brief = [...talkers].sort((a, b) => a.avg - b.avg)[0]
     if (brief.avg >= 3_000 && brief.id !== talkers[0].id) add('story', 0.4, '✂️', 'Kurz und knapp',
-      `${name(brief.id)} – im Schnitt ${clock(brief.avg)} pro Geschichte`, [brief.id])
+      `${name(brief.id)} – ${clock(brief.avg)} pro Geschichte`, [brief.id])
   }
 
   // Score race, replayed from the log
@@ -140,14 +140,16 @@ export function candidates(game) {
   const final = [...players].sort((a, b) => scores[b.id] - scores[a.id])
   if (log.length && final.length >= 2) {
     const [first, second] = final
-    if (scores[first.id] === scores[second.id] && scores[first.id] > 0) add('race', 0.9, '🤝', 'Kopf an Kopf',
-      `${name(first.id)} und ${name(second.id)} teilen sich die Spitze`, [first.id, second.id])
+    const tied = final.filter(p => scores[p.id] === scores[first.id])
+    if (tied.length > 1 && scores[first.id] > 0) add('race', 0.9, '🤝', 'Kopf an Kopf', tied.length === 2
+      ? `${name(first.id)} und ${name(second.id)} gleichauf`
+      : `${tied.length} teilen sich Platz 1`, tied.map(p => p.id))
     else if (scores[first.id] - scores[second.id] === 1) add('race', 0.85, '📸', 'Fotofinish',
-      `${name(first.id)} gewinnt mit nur einem Punkt Vorsprung vor ${name(second.id)}`, [first.id, second.id])
+      `${name(first.id)} gewinnt mit 1 Punkt Vorsprung`, [first.id, second.id])
     if (wasLast.has(first.id) && scores[first.id] > scores[second.id]) add('race', 1, '🚀', 'Aufholjagd',
-      `${name(first.id)} lag zwischendurch auf dem letzten Platz – und hat gewonnen`, [first.id])
+      `${name(first.id)} – vom letzten Platz zum Sieg`, [first.id])
     if (changes >= 2) add('race', Math.min(1, changes / 5) * 0.75, '🔄', 'Führungswechsel',
-      `Die Führung hat ${changes}-mal gewechselt`)
+      `Die Führung wechselte ${changes}-mal`)
   }
   return facts
 }

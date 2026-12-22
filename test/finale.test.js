@@ -13,8 +13,8 @@ const find = (facts, title) => facts.find(f => f.title === title)
 test('pair facts name who knew whose photos best and worst, but only with three or more players', () => {
   const log = [1, 2, 3].map(n => entry('a', { b: 0, c: 1 }, {}, n))
   const facts = candidates(game(['a', 'b', 'c'], log))
-  assert.equal(find(facts, 'Kennt sich aus').text, 'B kennt As Fotos am besten – 3 von 3')
-  assert.equal(find(facts, 'Noch Nachholbedarf').text, 'C und As Fotos – 0 von 3')
+  assert.equal(find(facts, 'Kennt A am besten').text, 'B – 3 von 3 richtig')
+  assert.equal(find(facts, 'Nachholbedarf bei A').text, 'C – 0 von 3 richtig')
   const two = candidates(game(['a', 'b'], log.map(e => ({ ...e, answers: { b: e.answers.b } }))))
   assert.equal(two.some(f => f.theme === 'pair'), false)
 })
@@ -52,10 +52,12 @@ test('speed, streak, astray and score-race facts appear when the log supports th
     entry('c', { a: 0, b: 1 }, {}, 1),
   ]
   const facts = candidates(game(['a', 'b', 'c'], log))
-  assert.equal(find(facts, 'Blitzmerker').text, 'B – im Schnitt 1,0 s pro richtiger Antwort')
-  assert.equal(find(facts, 'Lauf').text, 'B – 3 richtige Antworten in Folge')
+  assert.equal(find(facts, 'Blitzmerker').text, 'B – im Schnitt 1,0 s')
+  assert.equal(find(facts, 'Lauf').text, 'B – 3 richtig in Folge')
   assert.equal(find(facts, 'Alle auf dem Holzweg').text, '2 von 2 tippten „Auf dem Mond“')
-  assert.equal(find(facts, 'Fotofinish').text, 'B gewinnt mit nur einem Punkt Vorsprung vor C')
+  assert.equal(find(facts, 'Fotofinish').text, 'B gewinnt mit 1 Punkt Vorsprung')
+  const tie = candidates(game(['a', 'b', 'c', 'd'], [entry('a', { b: 0, c: 0, d: 0 })]))
+  assert.equal(find(tie, 'Kopf an Kopf').text, '3 teilen sich Platz 1')
 })
 
 test('picking keeps one fact per theme, at most two per person, and is stable per room but varies between rooms', () => {

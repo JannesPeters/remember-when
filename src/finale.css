@@ -80,6 +80,7 @@
   .finale-main .panel { padding: .5rem .7rem; }
   .finale-head .eyebrow { display: none; }
   .fact { gap: .5rem; padding: .2rem .5rem; }
+  .fact b, .fact span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .finale:not(.finale-tv) .finale-main { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
