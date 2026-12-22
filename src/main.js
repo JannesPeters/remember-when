@@ -491,6 +491,7 @@ function render() {
         el('span', { class: 'brand-icon', 'aria-hidden': 'true' }, '★'), 'Weißt du noch?')),
     demo ? el('div', { class: 'actions' }, pill('Demo'),
       button(view === 'host' ? 'Handy-Ansicht' : 'TV-Ansicht', toggleDemoPhone, { secondary: true }),
+      state?.phase !== 'final' && button('Zum Ende ⏭', () => demo.finish(), { secondary: true }),
       button('Beenden', endDemo, { secondary: true })) : [
       view === 'host' && pill('Spielleitung'),
       view === 'player' && room && pill(`Raum ${room}`)])),
