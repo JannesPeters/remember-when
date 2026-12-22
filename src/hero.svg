@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="48%" r="50%"><stop offset="0" stop-color="#fcc531" stop-opacity=".28"/><stop offset="1" stop-color="#fcc531" stop-opacity="0"/></radialGradient>
+  </defs>
+  <circle cx="200" cy="200" r="190" fill="url(#glow)"/>
+  <path d="M10 38 Q200 88 390 30" fill="none" stroke="#c88f0e" stroke-width="3"/>
+  <g stroke="#16213f" stroke-width="2">
+    <circle cx="52" cy="48" r="8" fill="#e5383b"/><circle cx="110" cy="60" r="8" fill="#fcc531"/><circle cx="170" cy="66" r="8" fill="#4fc08a"/>
+    <circle cx="230" cy="65" r="8" fill="#e5383b"/><circle cx="290" cy="56" r="8" fill="#fcc531"/><circle cx="348" cy="42" r="8" fill="#4fc08a"/>
+  </g>
+  <path d="M200 88 L290 222 H252 L320 318 H80 L148 222 H110 Z" fill="#2f8a5f"/>
+  <path d="M200 88 L245 156 H155 Z M200 160 L276 270 H124 Z" fill="#3aa06f" opacity=".55"/>
+  <rect x="186" y="318" width="28" height="26" rx="4" fill="#7a4b2a"/>
+  <path d="M200 62 l8 17 19 2 -14 13 4 19 -17 -10 -17 10 4 -19 -14 -13 19 -2z" fill="#fcc531"/>
+  <circle cx="186" cy="180" r="7" fill="#e5383b"/><circle cx="222" cy="214" r="7" fill="#fcc531"/><circle cx="170" cy="258" r="7" fill="#fcc531"/>
+  <circle cx="246" cy="282" r="7" fill="#e5383b"/><circle cx="202" cy="276" r="6" fill="#fff8ec"/><circle cx="140" cy="296" r="6" fill="#e5383b"/>
+  <g transform="rotate(-12 70 160)"><rect x="22" y="104" width="96" height="112" rx="8" fill="#fff8ec"/><rect x="32" y="114" width="76" height="70" rx="4" fill="#ffd9c2"/><circle cx="60" cy="140" r="10" fill="#fcc531"/><path d="M32 184 L58 158 L76 172 L92 154 L108 172 V184 Z" fill="#e5383b" opacity=".75"/></g>
+  <g transform="rotate(10 330 170)"><rect x="282" y="112" width="96" height="112" rx="8" fill="#fff8ec"/><rect x="292" y="122" width="76" height="70" rx="4" fill="#1d2a4f"/><path d="M330 172 c-14 -10 -20 -18 -14 -26 c5 -6 12 -3 14 2 c2 -5 9 -8 14 -2 c6 8 0 16 -14 26z" fill="#e5383b"/></g>
+  <g><rect x="110" y="320" width="58" height="48" rx="5" fill="#e5383b"/><rect x="133" y="320" width="12" height="48" fill="#fcc531"/>
+    <rect x="232" y="310" width="62" height="58" rx="5" fill="#fff8ec"/><rect x="257" y="310" width="12" height="58" fill="#e5383b"/>
+    <rect x="166" y="338" width="50" height="34" rx="5" fill="#fcc531"/><rect x="186" y="338" width="10" height="34" fill="#c88f0e"/></g>
+  <g fill="#fff8ec" opacity=".75"><circle cx="96" cy="250" r="3"/><circle cx="320" cy="270" r="3"/><circle cx="268" cy="120" r="2.5"/><circle cx="130" cy="100" r="2.5"/><circle cx="350" cy="330" r="2"/></g>
+</svg>
