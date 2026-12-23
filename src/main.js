@@ -637,6 +637,8 @@ function tvRoundView({ phase, round: r, players, index, total }, options, story,
   const video = r.video && phase !== 'question' ? storyVideo(r.video) : null
   const stage = caption => el('figure', { class: 'stage' },
     phase === 'story' && video ? video : el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }), ribbon,
+    phase === 'story' && video && el('button', { type: 'button', class: 'secondary replay', onclick: replayVideo,
+      'data-focus': 'replay' }, '↻ Nochmal abspielen'),
     caption && el('figcaption', {}, face(r.ownerAvatar), caption), phase === 'story' && backButton())
   const frame = phase === 'story' ? '' : r.double ? ' tv-double' : r.hard ? ' tv-hard' : ''
   const screen = (...children) => [el('div', { class: `tv phase-${phase}${players.length > 8 ? ' tv-dense' : ''}${frame}` }, children),
@@ -712,6 +714,13 @@ function storyVideo(src) {
     stageVideo = el('video', { src, 'data-src': src, preload: 'auto', playsinline: true, class: 'story-video' })
   }
   return stageVideo
+}
+
+function replayVideo() {
+  if (!stageVideo) return
+  stageVideo.currentTime = 0
+  playVideo()
+  host.dispatch('replay')
 }
 
 function playVideo() {

@@ -188,6 +188,13 @@ export function transition(game, action, now = Date.now(), random = Math.random)
       const ms = currentPhoto(game).photo.storyMs ?? game.storyMs ?? STORY_MS
       return { ...game, phase: 'story', storyAt: now, pausedMs: 0, timer: { deadline: now + ms, remaining: null } }
     }
+    case 'replay': {
+      // Restarts a guest story video together with its timer, so the game never moves on mid-replay.
+      const ms = game.phase === 'story' && currentPhoto(game).photo.storyMs
+      if (!ms) break
+      return { ...game, pausedMs: (game.pausedMs ?? 0) + (game.pausedAt === undefined ? 0 : now - game.pausedAt),
+        pausedAt: undefined, timer: { deadline: now + ms, remaining: null } }
+    }
     case 'pause': {
       if (game.phase !== 'story' || game.timer.deadline === null || game.timer.deadline <= now) break
       return { ...game, pausedAt: now, timer: { deadline: null, remaining: game.timer.deadline - now } }
