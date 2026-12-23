@@ -143,7 +143,7 @@ export function finishDemoGame(game, now = Date.now(), random = Math.random) {
       for (const { id } of game.players) {
         if (id === player.id || Object.hasOwn(game.answers, id)) continue
         const { choice, delay } = botAnswer(game, question, player.id, random)
-        const answeredAt = now + delay
+        const answeredAt = game.askedAt + delay
         game = transition(game, { type: 'answer', id, index, choice }, answeredAt)
         latest = Math.max(latest, answeredAt)
       }
@@ -193,7 +193,7 @@ export function demoGame(onState) {
     for (const p of players) {
       if (p.id === player.id) continue
       const { choice, delay } = botAnswer(game, question, player.id)
-      later(delay, () => apply({ type: 'answer', id: p.id, index, choice }))
+      later(Math.max(0, game.askedAt - Date.now()) + delay, () => apply({ type: 'answer', id: p.id, index, choice }))
     }
   }
 

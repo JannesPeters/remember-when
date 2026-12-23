@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { finishDemoGame } from '../src/demo.js'
-import { answerPoints, cleanQuestion, createGame, everyoneAnswered, scoreRound, snapshot, STORY_MS, transition, validPhoto, validQuestion } from '../src/game.js'
+import { answerPoints, cleanQuestion, createGame, everyoneAnswered, INTRO_MS, scoreRound, snapshot, STORY_MS, transition, validPhoto, validQuestion } from '../src/game.js'
 
 const question = { text: 'Wo war das?', options: ['Am Meer', 'Im Wald', 'Zu Hause'], correct: 0 }
 const photos = (double = false) => Array.from({ length: 10 }, (_, i) => ({
@@ -279,4 +279,22 @@ test('true/false uses fixed options and extra hard pays the owner when nobody is
   assert.equal(send(game, 'answer', { id: 'b', index: 0, choice: 2 }), game)
   game = send(send(game, 'answer', { id: 'b', index: 0, choice: 1 }), 'reveal')
   assert.deepEqual(game.players.map(p => p.score), [2, 0, 0, 0])
+})
+
+test('2× and extra hard questions open after a short intro that never counts as answer time', () => {
+  const plain = play([question])
+  assert.equal(plain.askedAt, 1000)
+  assert.equal(snapshot(plain, 'b').round.askedAt, 1000)
+  for (const marks of [[[question], { double: true }], [[{ ...question, hard: true }]]]) {
+    let game = play(...marks)
+    assert.equal(game.askedAt, 1000 + INTRO_MS)
+    assert.equal(snapshot(game, 'b').round.askedAt, 1000 + INTRO_MS)
+    game = send(game, 'answer', { id: 'b', index: 0, choice: 0 }, 1200)
+    game = send(game, 'answer', { id: 'c', index: 0, choice: 0 }, 1000 + INTRO_MS + 700)
+    assert.deepEqual(game.times, { b: 0, c: 700 })
+    assert.equal(snapshot(send(game, 'reveal'), 'b').round.askedAt, undefined)
+  }
+  let game = play([question, { ...question, hard: true }])
+  game = send(send(game, 'reveal'), 'next', {}, 5000)
+  assert.equal(game.askedAt, 5000 + INTRO_MS)
 })

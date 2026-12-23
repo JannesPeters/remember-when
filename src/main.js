@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import { AVATARS, cleanQuestion, createGame, HARD_BONUS, HARD_PENALTY, MAX_PHOTOS, MAX_PLAYERS, modeOf, OWNER_QUESTION,
+import { AVATARS, cleanQuestion, createGame, HARD_BONUS, HARD_PENALTY, INTRO_MS, MAX_PHOTOS, MAX_PLAYERS, modeOf, OWNER_QUESTION,
   STORY_OPTIONS, TRUE_FALSE, validMarks, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { DEMO_PHONE, demoGame } from './demo.js'
@@ -34,6 +34,7 @@ let picks = { index: -1, set: [] }
 const face = (avatar, label) => avatar && el('span', { class: 'face', ...(label ? { title: label } : { 'aria-hidden': 'true' }) }, avatar)
 let demo = null
 let animatedReveal
+let introTimer
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag)
@@ -60,6 +61,25 @@ const photoCount = n => `${n} ${n === 1 ? 'Foto' : 'Fotos'}`
 const marks = (double, hard, ...lead) => (double || hard || lead.some(Boolean)) && el('div', { class: 'marks' }, lead,
   double && el('span', { class: 'mark double' }, '2× Punkte'), hard && el('span', { class: 'mark hard' }, '🔥 Extra schwer'))
 const pill = text => el('span', { class: 'pill' }, text)
+const multiChip = () => el('span', { class: 'mark multi' }, '☑ Mehrere Antworten möglich')
+const hardRule = own => own
+  ? `Rät niemand richtig, bekommst du +${HARD_BONUS}. Jede richtige Antwort kostet dich ${HARD_PENALTY} Punkt.`
+  : `Rät niemand richtig, bekommt die fragende Person +${HARD_BONUS}. Jede richtige Antwort kostet sie ${HARD_PENALTY} Punkt.`
+// Time left in the host's intro splash for 2× and extra hard questions; answers open when it reaches 0.
+const introLeft = () => state?.phase === 'question' && state.round?.askedAt
+  ? state.round.askedAt - (Date.now() + clockOffset) : 0
+function introSplash(r, own) {
+  const elapsed = Math.max(0, INTRO_MS - introLeft())
+  return el('div', { class: `intro intro-${r.double ? 'double' : 'hard'}`, role: 'status', style: `--elapsed: -${elapsed}ms` },
+    r.double
+      ? [el('div', { class: 'intro-sparks', 'aria-hidden': 'true' }, Array.from({ length: 18 }, (_, i) =>
+          el('i', { style: `--a: ${i * 20}deg; --d: ${9 + (i * 7) % 5 * 1.5}em` }))),
+        el('strong', {}, '2×', el('span', {}, 'Punkte!')), el('small', {}, 'Diese Frage zählt doppelt.')]
+      : [el('div', { class: 'intro-flames', 'aria-hidden': 'true' }),
+        el('strong', {}, '🔥 Extra', el('span', {}, 'schwer')), el('small', {}, hardRule(own))])
+}
+const banner = (kind, icon, heading, text) => el('div', { class: `banner banner-${kind}` },
+  el('span', { class: 'banner-icon', 'aria-hidden': 'true' }, icon), el('div', {}, el('strong', {}, heading), text && el('small', {}, text)))
 const label = (name, input) => el('label', { class: 'field' }, el('span', {}, name), input)
 const lead = (eyebrow, heading, text) => el('div', { class: 'lead' },
   el('p', { class: 'eyebrow' }, eyebrow), title('h1', heading), text && note(text))
@@ -596,12 +616,17 @@ function animateTvLeaderboard() {
 }
 
 function tvRoundView({ phase, round: r, players, index, total }, options, story, controls, result) {
-  const stage = caption => el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }),
+  const ribbon = phase !== 'story' && (r.double ? el('span', { class: 'mark double stage-ribbon' }, '2× Punkte')
+    : r.hard && el('span', { class: 'mark hard stage-ribbon' }, '🔥 Extra schwer'))
+  const stage = caption => el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }), ribbon,
     caption && el('figcaption', {}, face(r.ownerAvatar), caption), phase === 'story' && backButton())
-  const screen = (...children) => [el('div', { class: `tv phase-${phase}${players.length > 8 ? ' tv-dense' : ''}` }, children)]
+  const frame = phase === 'story' ? '' : r.double ? ' tv-double' : r.hard ? ' tv-hard' : ''
+  const screen = (...children) => [el('div', { class: `tv phase-${phase}${players.length > 8 ? ' tv-dense' : ''}${frame}` }, children),
+    phase === 'question' && introLeft() > 0 && introSplash(r, false)]
   if (phase === 'story') return screen(stage(), el('div', { class: 'tv-bar' }, story, controls))
 
-  const heading = el('div', { class: 'tv-heading' }, el('p', { class: 'eyebrow' }, `Frage ${index + 1} von ${total}`), marks(r.double, r.hard))
+  const heading = el('div', { class: 'tv-heading' }, el('p', { class: 'eyebrow' }, `Frage ${index + 1} von ${total}`),
+    marks(r.double, r.hard, r.mode === 'multi' && phase === 'question' && multiChip()))
   if (phase === 'question') {
     const pending = players.filter(p => p.id !== r.ownerId && online.has(p.id) && !r.answeredBy.includes(p.id)).length
     // Who already answered (and who sits out) would give away the owner, so this mode only shows the count.
@@ -668,16 +693,19 @@ function roundView(isHost) {
   const revealed = phase !== 'question'
   const selected = r.choice !== undefined
   const multi = r.mode === 'multi'
-  const answering = !isHost && !r.own && !revealed && !selected
+  const intro = phase === 'question' && introLeft() > 0
+  const answering = !isHost && !r.own && !revealed && !selected && !intro
   if (picks.index !== index) picks = { index, set: [] }
   const has = (value, i) => Array.isArray(value) ? value.includes(i) : value === i
   const options = el('ol', { class: `answers mode-${r.mode}` }, r.options.map((text, i) => {
     const correct = revealed && has(r.correct, i)
     const mine = has(r.choice, i) || (answering && picks.set.includes(i))
     const content = [el('span', { class: 'letter', 'aria-hidden': 'true' }, answerLetter(i)),
-      el('span', {}, text), correct && el('small', {}, 'Richtig'), mine && el('small', {}, selected ? 'Deine Wahl' : 'Ausgewählt')]
+      el('span', {}, text), correct && el('small', {}, 'Richtig'),
+      mine && !(multi && !revealed) && el('small', {}, selected ? 'Deine Wahl' : 'Ausgewählt'),
+      multi && !revealed && el('span', { class: 'tick', 'aria-hidden': 'true' }, mine ? '✓' : '')]
     return el('li', { class: correct ? 'correct' : mine ? 'chosen' : null },
-      !isHost && !r.own && !revealed
+      !isHost && !r.own && !revealed && !intro
         ? el('button', { type: 'button', disabled: selected || Boolean(status), 'data-focus': `answer-${i}`,
           ...(multi ? { 'aria-pressed': String(mine) } : {}),
           onclick: () => {
@@ -714,15 +742,20 @@ function roundView(isHost) {
     el('p', { class: 'timer', 'data-timer': true, role: 'timer' }, formatTimer(remaining)),
     note(state.timer.deadline === null ? 'Pausiert' : 'Die Bühne gehört der Geschichte.'))
   if (isHost) return tvRoundView(state, options, story, controls, result)
-  return [el('div', { class: `round phase-${phase}` },
-    panel(lead(`Frage ${state.index + 1} von ${state.total}`, r.text),
+  const banners = !revealed && (r.double || r.hard || multi) && el('div', { class: 'banners' },
+    r.double && banner('double', '2×', 'Doppelte Punkte', 'Diese Frage zählt doppelt.'),
+    r.hard && banner('hard', '🔥', 'Extra schwer', hardRule(r.own)),
+    multi && banner('multi', '☑', ['Mehrere', el('span', { class: 'banner-long' }, ' Antworten'), ' möglich'],
+      answering && 'Tippe alle richtigen an, dann „Antwort senden“.'))
+  const card = panel(banners, lead(`Frage ${state.index + 1} von ${state.total}`, r.text),
       story,
-      marks(r.double, r.hard, !isHost && revealed && phase !== 'story' && pill(`Foto von ${r.ownerAvatar ? `${r.ownerAvatar} ` : ''}${r.owner}`)),
-      !isHost && r.own && !revealed && note('Das ist dein Foto. Du setzt bei dieser Frage aus.'),
-      answering && multi && note('Mehrere Antworten können richtig sein.'),
+      revealed && marks(r.double, r.hard, phase !== 'story' && pill(`Foto von ${r.ownerAvatar ? `${r.ownerAvatar} ` : ''}${r.owner}`)),
+      r.own && !revealed && note('Das ist dein Foto. Du setzt bei dieser Frage aus.'),
       options, submit, result,
-      phase === 'question' && note(`${r.answered} von ${r.eligible} haben geantwortet.`),
-      controls)),
+      phase === 'question' && note(`${r.answered} von ${r.eligible} haben geantwortet.`))
+  if (phase !== 'story' && (r.double || r.hard)) card.classList.add(r.double ? 'frame-double' : 'frame-hard')
+  return [el('div', { class: `round phase-${phase}` }, card),
+    intro && introSplash(r, r.own),
     revealed && el('section', { class: 'panel score-panel' }, title('h2', 'Punktestand'), scoreTable(state.players))]
 }
 
@@ -780,6 +813,9 @@ function render() {
   fitRevealPicks()
   fitLeaderboard()
   animateTvLeaderboard()
+  clearTimeout(introTimer)
+  const intro = introLeft()
+  if (intro > 0) introTimer = setTimeout(render, intro + 20)
   if (focus) [...root.querySelectorAll('[data-focus]')].find(node => node.dataset.focus === focus)?.focus({ preventScroll: true })
 }
 

@@ -8,6 +8,8 @@ export const STORY_MS = 30_000
 export const STORY_OPTIONS = [15_000, 30_000, 45_000, 60_000, 90_000]
 export const REVEAL_DELAY_MS = 1_000
 export const EXTENSION_MS = 30_000
+// 2× and extra hard questions open with a short splash; answers (and answer times) start after it.
+export const INTRO_MS = 1_500
 
 export const createGame = room => ({
   room, phase: 'lobby', players: [], rounds: [], index: 0, answers: {}, timer: null, storyMs: STORY_MS,
@@ -90,6 +92,12 @@ export const AVATARS = ['🦊', '🐻', '🐼', '🐨', '🐸', '🦉', '🐧', 
 
 const round = game => game.rounds[game.index]
 
+// Moves askedAt past the intro of a marked question, so the splash never counts as answer time.
+function ask(game, now) {
+  const { photo, question } = currentPhoto(game)
+  return { ...game, askedAt: now + (photo.double || question.hard ? INTRO_MS : 0) }
+}
+
 export function transition(game, action, now = Date.now(), random = Math.random) {
   switch (action.type) {
     case 'join': {
@@ -121,7 +129,7 @@ export function transition(game, action, now = Date.now(), random = Math.random)
       }
       const rounds = photos.flatMap(({ owner, photo, questions }) =>
         Array.from({ length: questions }, (_, question) => ({ owner, photo, question })))
-      return { ...game, rounds, phase: 'question', askedAt: now, times: {}, log: [], stories: [] }
+      return ask({ ...game, rounds, phase: 'question', times: {}, log: [], stories: [] }, now)
     }
     case 'answer': {
       if (game.phase !== 'question' || action.index !== game.index || !game.players.some(p => p.id === action.id) ||
@@ -133,7 +141,7 @@ export function transition(game, action, now = Date.now(), random = Math.random)
         : !Number.isInteger(action.choice) || action.choice < 0 || action.choice >= count) break
       const choice = multi ? [...action.choice].sort((a, b) => a - b) : action.choice
       return { ...game, answers: { ...game.answers, [action.id]: choice },
-        times: { ...game.times, [action.id]: now - (game.askedAt ?? now) } }
+        times: { ...game.times, [action.id]: Math.max(0, now - (game.askedAt ?? now)) } }
     }
     case 'reveal': {
       if (game.phase !== 'question' || (action.index !== undefined && action.index !== game.index)) break
@@ -181,8 +189,8 @@ export function transition(game, action, now = Date.now(), random = Math.random)
         ? [...(game.stories ?? []), { owner, photo, ms: Math.max(0, end - game.storyAt - (game.pausedMs ?? 0)) }] : game.stories
       return game.index + 1 === game.rounds.length
         ? { ...game, phase: 'final', answers: {}, times: {}, timer: null, stories, pausedAt: undefined }
-        : { ...game, phase: 'question', index: game.index + 1, answers: {}, times: {}, timer: null, stories, askedAt: now,
-          pausedAt: undefined }
+        : ask({ ...game, phase: 'question', index: game.index + 1, answers: {}, times: {}, timer: null, stories,
+          pausedAt: undefined }, now)
     }
   }
   return game
@@ -224,6 +232,7 @@ export function snapshot(game, id = null) {
       answered: Object.keys(game.answers).length, answeredBy: Object.keys(game.answers), eligible: game.players.length - 1,
       own: id === current.player.id, choice: game.answers[id],
       ...(id === null ? { image: current.photo.image } : {}),
+      ...(game.phase === 'question' ? { askedAt: game.askedAt } : {}),
       ...(id === null && game.phase === 'question' ? { ownerId: current.player.id } : {}),
       ...(id === null && game.phase === 'reveal' ? {
         ownerId: current.player.id,
