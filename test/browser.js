@@ -185,12 +185,9 @@ try {
   const before = await host.getByRole('timer').innerText()
   const seconds = clock => clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
   assert.ok(seconds(before) > 30 && seconds(before) <= 60, `story timer should start at 60 s, got ${before}`)
-  const extended = seconds(before) + 30
-  const expectedClock = `${Math.floor(extended / 60)}:${String(extended % 60).padStart(2, '0')}`
-  await button(host, '+30 Sekunden').click()
-  await visible(host, expectedClock)
+  await button(host, 'Extrazeit +1:00').click()
+  await visible(host, `${before} + 1:00`)
   const after = await host.getByRole('timer').innerText()
-  assert.equal(seconds(after) - seconds(before), 30)
   await host.reload()
   await visible(host, 'Pausiert', 45_000)
   assert.equal(await host.getByRole('timer').innerText(), after)

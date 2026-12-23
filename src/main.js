@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import { AVATARS, cleanQuestion, createGame, HARD_BONUS, HARD_PENALTY, INTRO_MS, MAX_PHOTOS, MAX_PLAYERS, modeOf, OWNER_QUESTION,
+import { AVATARS, cleanQuestion, createGame, EXTRA_OPTIONS, HARD_BONUS, HARD_PENALTY, INTRO_MS, MAX_PHOTOS, MAX_PLAYERS, modeOf, OWNER_QUESTION,
   STORY_OPTIONS, TRUE_FALSE, oneQuestion, validMarks, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { DEMO_PHONE, demoGame } from './demo.js'
@@ -625,11 +625,15 @@ function animateTvLeaderboard() {
   }
 }
 
-function tvRoundView({ phase, round: r, players, index, total }, options, story, controls, result) {
+function tvRoundView({ phase, round: r, players, index, total, timer }, options, story, controls, result) {
   const ribbon = phase !== 'story' && (r.double ? el('span', { class: 'mark double stage-ribbon' }, '2× Punkte')
     : r.hard && el('span', { class: 'mark hard stage-ribbon' }, '🔥 Extra schwer'))
   const stage = caption => el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }), ribbon,
-    caption && el('figcaption', {}, face(r.ownerAvatar), caption), phase === 'story' && backButton())
+    caption && el('figcaption', {}, face(r.ownerAvatar), caption),
+    // Covers the photo while the story is paused or its time is up; the clock tick below shows it at 0:00.
+    phase === 'story' && el('div', { class: 'stage-stop', role: 'status', 'data-stop': true,
+      hidden: timer.deadline !== null && timer.deadline > Date.now() + clockOffset }, timer.deadline === null ? 'Pause' : 'Stop'),
+    phase === 'story' && backButton())
   const frame = phase === 'story' ? '' : r.double ? ' tv-double' : r.hard ? ' tv-hard' : ''
   const screen = (...children) => [el('div', { class: `tv phase-${phase}${players.length > 8 ? ' tv-dense' : ''}${frame}` }, children),
     phase === 'question' && introLeft() > 0 && introSplash(r, false)]
@@ -688,14 +692,18 @@ function hostLobby() {
         state.players.length ? el('ul', { class: 'roster' }, state.players.map(p => el('li', {},
           el('strong', {}, face(p.avatar), p.name), pill(!online.has(p.id) ? 'Nicht verbunden' : p.count ? photoCount(p.count) : 'Ohne Fotos'))))
           : note('Noch ist niemand im Raum.'),
-        el('div', { class: 'story-length', role: 'group', 'aria-label': 'Erzählzeit pro Foto' },
-          el('span', {}, 'Erzählzeit'),
-          STORY_OPTIONS.map(ms => el('button', { type: 'button', class: ms === state.storyMs ? 'chip active' : 'chip',
-            'aria-pressed': String(ms === state.storyMs), 'data-focus': `story-${ms}`,
-            onclick: () => host.dispatch('story-length', { ms }) }, `${ms / 1000} s`))),
+        lengthChips('Erzählzeit', 'Erzählzeit pro Foto', 'story-length', STORY_OPTIONS, state.storyMs),
+        lengthChips('Extrazeit', 'Extrazeit pro Person für das ganze Spiel', 'extra-length', EXTRA_OPTIONS, state.extraMs),
         button('Spiel starten', () => host.dispatch('start'), { disabled: ready < 2 || !photos }),
         ready >= 2 && !photos ? el('p', { class: 'notice' }, 'Noch keine Fotos im Spiel. Mindestens eine Person braucht ein Album mit Fotos.')
           : note(`${photoCount(photos)} im Spiel. Zum Start braucht ihr mindestens zwei Personen und ein Foto.`)))]
+}
+
+function lengthChips(name, label, action, options, selected) {
+  return el('div', { class: 'story-length', role: 'group', 'aria-label': label }, el('span', {}, name),
+    options.map(ms => el('button', { type: 'button', class: ms === selected ? 'chip active' : 'chip',
+      'aria-pressed': String(ms === selected), 'data-focus': `${action}-${ms}`,
+      onclick: () => host.dispatch(action, { ms }) }, ms ? `${ms / 1000} s` : 'Aus')))
 }
 
 function roundView(isHost) {
@@ -746,10 +754,11 @@ function roundView(isHost) {
       : group(button(state.timer.deadline === null ? 'Fortsetzen' : 'Pausieren',
         () => host.dispatch(state.timer.deadline === null ? 'resume' : 'pause'),
         { secondary: true, disabled: remaining === 0 && state.timer.deadline !== null }),
-      button('+30 Sekunden', () => host.dispatch('extend'), { secondary: true }),
+      state.extraMs > 0 && button(r.extra ? 'Extrazeit stoppen' : r.extraLeft ? `Extrazeit +${formatTimer(r.extraLeft)}` : 'Extrazeit aufgebraucht',
+        () => host.dispatch('extend'), { secondary: true, disabled: !r.extra && !r.extraLeft }),
       button('Weiter', () => host.dispatch('next')))
   const story = phase === 'story' && el('div', { class: 'story' }, title('h2', [face(r.ownerAvatar), `${r.owner} erzählt`]),
-    el('p', { class: 'timer', 'data-timer': true, role: 'timer' }, formatTimer(remaining)),
+    showTimer(el('p', { class: 'timer', 'data-timer': true, role: 'timer' }), remaining),
     note(state.timer.deadline === null ? 'Pausiert' : 'Die Bühne gehört der Geschichte.'))
   if (isHost) return tvRoundView(state, options, story, controls, result)
   const banners = !revealed && (r.double || r.hard || multi) && el('div', { class: 'banners' },
@@ -767,6 +776,16 @@ function roundView(isHost) {
   return [el('div', { class: `round phase-${phase}` }, card),
     intro && introSplash(r, r.own),
     revealed && el('section', { class: 'panel score-panel' }, title('h2', 'Punktestand'), scoreTable(state.players))]
+}
+
+// Extra time started early shows as "story time + extra time"; once only extra time is left, the clock is red.
+function showTimer(node, left) {
+  const { extra } = state.round
+  const regular = left - extra
+  node.classList.toggle('extra', extra > 0 && regular <= 0)
+  if (extra && regular > 0) node.replaceChildren(formatTimer(regular), el('span', { class: 'extra' }, ` + ${formatTimer(extra)}`))
+  else node.textContent = formatTimer(left)
+  return node
 }
 
 function formatTimer(ms) {
@@ -834,9 +853,11 @@ setInterval(() => {
   const timer = root.querySelector('[data-timer]')
   if (!timer) return
   const now = Date.now() + clockOffset
-  timer.textContent = formatTimer(Math.max(0, state.timer.deadline - now))
+  showTimer(timer, Math.max(0, state.timer.deadline - now))
   const pause = root.querySelector('button[data-focus="Pausieren"]')
   if (pause) pause.disabled = state.timer.deadline <= now
+  const stop = root.querySelector('[data-stop]')
+  if (stop) stop.hidden = state.timer.deadline > now
 }, 250)
 addEventListener('resize', () => { fitRevealPicks(); fitLeaderboard() })
 
