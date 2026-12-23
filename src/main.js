@@ -1,6 +1,6 @@
 import QRCode from 'qrcode'
 import { AVATARS, cleanQuestion, createGame, HARD_BONUS, HARD_PENALTY, INTRO_MS, MAX_PHOTOS, MAX_PLAYERS, modeOf, OWNER_QUESTION,
-  STORY_OPTIONS, TRUE_FALSE, validMarks, validPhoto, validQuestion } from './game.js'
+  STORY_OPTIONS, TRUE_FALSE, oneQuestion, validMarks, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { DEMO_PHONE, demoGame } from './demo.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
@@ -305,7 +305,7 @@ function blankQuestion() {
 }
 
 // Editor drafts keep every field so switching modes back and forth doesn't lose typed answers.
-const draftPhoto = photo => ({ ...structuredClone(photo), double: !!photo.double, questions: photo.questions.map(q => ({
+const draftPhoto = photo => ({ ...structuredClone(oneQuestion(photo)), double: !!photo.double, questions: oneQuestion(photo).questions.map(q => ({
   ...blankQuestion(), ...structuredClone(q), mode: modeOf(q), hard: !!q.hard, options: q.options ? [...q.options] : ['', '', ''],
 })) })
 
@@ -353,7 +353,7 @@ function saveAlbum(photos) {
 }
 
 function prep() {
-  return [lead('Vorbereiten', 'Dein Fotoalbum', 'Schreibe pro Foto ein bis drei Fragen. Deine Familie sieht die Fotos erst im Spiel.'),
+  return [lead('Vorbereiten', 'Dein Fotoalbum', 'Schreibe zu jedem Foto eine Frage. Deine Familie sieht die Fotos erst im Spiel.'),
     panel(title('h2', `${album.photos.length} vorbereitete Fotos`),
       note(album.photos.length ? 'Wenn du beitrittst, wird das Album direkt an die Spielleitung übertragen.'
         : 'Noch keine Fotos. Du kannst auch ohne eigene Fotos mitspielen.'),
@@ -369,14 +369,13 @@ function prep() {
             'Foto konnte nicht entfernt werden.'), { secondary: true, disabled: busy })))))]
 }
 
-function questionFields(photo, q, index) {
+function questionFields(photo, q) {
   const mode = q.mode
-  const others = album.photos.filter(p => p.id !== photo.id)
   const answers = mode === 'single' || mode === 'multi'
     ? q.options.map((option, i) => el('div', { class: 'option-row' },
       label(`Antwort ${String.fromCharCode(65 + i)}`, el('input', { required: true, maxlength: 160, value: option,
         oninput: event => { q.options[i] = event.target.value } })),
-      el('label', { class: 'radio' }, el('input', { type: mode === 'multi' ? 'checkbox' : 'radio', name: `correct-${index}`,
+      el('label', { class: 'radio' }, el('input', { type: mode === 'multi' ? 'checkbox' : 'radio', name: 'correct',
         checked: mode === 'multi' ? q.correct.includes(i) : q.correct === i,
         onchange: event => {
           if (mode === 'single') q.correct = i
@@ -385,67 +384,60 @@ function questionFields(photo, q, index) {
     : mode === 'truefalse'
       ? el('div', { class: 'choice-chips', role: 'radiogroup', 'aria-label': 'Richtige Antwort' }, el('span', {}, 'Richtig ist'),
         TRUE_FALSE.map((text, i) => el('button', { type: 'button', class: q.correct === i ? 'chip active' : 'chip', role: 'radio',
-          'aria-checked': String(q.correct === i), 'data-focus': `tf-${index}-${i}`, onclick: () => { q.correct = i; render() } }, text)))
+          'aria-checked': String(q.correct === i), 'data-focus': `tf-${i}`, onclick: () => { q.correct = i; render() } }, text)))
       : note('Alle Mitspielenden stehen automatisch zur Wahl. Richtig bist du – du setzt bei dieser Frage aus.')
-  return panel(el('h2', {}, `Frage ${index + 1}`, photo.double && el('span', { class: 'mark double' }, '2×'),
+  return panel(el('h2', {}, 'Frage', photo.double && el('span', { class: 'mark double' }, '2×'),
       q.hard && el('span', { class: 'mark hard' }, '🔥 Extra schwer')),
     el('div', { class: 'mode-chips', role: 'radiogroup', 'aria-label': 'Fragetyp' }, Object.entries(MODE_LABELS).map(([value, text]) =>
       el('button', { type: 'button', class: mode === value ? 'chip active' : 'chip', role: 'radio', 'aria-checked': String(mode === value),
-        'data-focus': `mode-${index}-${value}`, onclick: () => { setMode(q, value); render() } }, text))),
+        'data-focus': `mode-${value}`, onclick: () => { setMode(q, value); render() } }, text))),
     label('Deine Frage', el('input', { required: true, maxlength: 160, value: q.text,
       placeholder: mode === 'truefalse' ? 'z. B. „Auf diesem Foto regnet es.“' : null,
       oninput: event => { q.text = event.target.value } })),
     mode === 'multi' && note('Markiere alle richtigen Antworten. Wer nur einen Teil ohne Fehler erwischt, bekommt einen halben Punkt.'),
-    answers,
-    index > 0 && button('Frage entfernen', () => {
-      const [removed] = photo.questions.splice(index, 1)
-      if (removed.hard) photo.questions[0].hard = true
-      render()
-    }, { secondary: true }))
+    answers)
 }
 
-// One bonus per photo: 2× counts for all its questions, extra hard for one chosen question.
+// One bonus per photo: 2× doubles its question, extra hard turns it into the album's extra hard question.
 function bonusPicker(photo) {
   const others = album.photos.filter(p => p.id !== photo.id)
   const bonus = photo.double ? 'double' : photo.questions.some(q => q.hard) ? 'hard' : 'none'
   const choose = value => {
     photo.double = value === 'double'
-    const hardIndex = Math.max(0, photo.questions.findIndex(q => q.hard))
-    photo.questions.forEach((q, i) => { q.hard = value === 'hard' && i === hardIndex })
+    photo.questions.forEach(q => { q.hard = value === 'hard' })
     render()
   }
-  const replaces = bonus === 'double' ? others.some(p => p.double) && 'Ersetzt dein bisheriges 2×-Foto.'
-    : bonus === 'hard' && others.some(p => p.questions.some(q => q.hard)) && 'Ersetzt deine bisherige Extra-schwer-Frage.'
-  const hint = bonus === 'double' ? 'Alle Fragen zu diesem Foto zählen doppelt. Ein Foto pro Album.'
-    : bonus === 'hard' ? `Liegt niemand richtig: +${HARD_BONUS} für dich. Pro richtiger Antwort −${HARD_PENALTY}. Eine Frage pro Album.`
+  // Each bonus belongs to one photo per album; another photo has to go back to Normal before it can move.
+  const taken = { double: others.some(p => p.double), hard: others.some(p => p.questions.some(q => q.hard)) }
+  const takenNames = [taken.double && '2×', taken.hard && 'Extra schwer'].filter(Boolean)
+  const takenHint = takenNames.length > 0 && `${takenNames.join(' und ')} ${takenNames.length > 1 ? 'sind' : 'ist'} schon bei einem anderen Foto vergeben. Stell es dort auf Normal, um es hier zu nutzen.`
+  const hint = bonus === 'double' ? 'Die Frage zu diesem Foto zählt doppelt. Ein Foto pro Album.'
+    : bonus === 'hard' ? `Liegt niemand richtig: +${HARD_BONUS} für dich. Pro richtiger Antwort −${HARD_PENALTY}. Ein Foto pro Album.`
       : 'Kein Bonus.'
   return el('div', { class: 'bonus' }, el('span', { class: 'bonus-label', id: 'bonus-label' }, 'Bonus für dieses Foto'),
     el('div', { class: 'segmented', role: 'radiogroup', 'aria-labelledby': 'bonus-label' },
       [['none', 'Normal'], ['double', '2× Punkte'], ['hard', '🔥 Extra schwer']].map(([value, text]) =>
         el('button', { type: 'button', class: `segment segment-${value}${bonus === value ? ' active' : ''}`, role: 'radio',
-          'aria-checked': String(bonus === value), 'data-focus': `bonus-${value}`, onclick: () => choose(value) }, text))),
-    el('small', {}, hint, replaces && ` ${replaces}`),
-    bonus === 'hard' && photo.questions.length > 1 && el('div', { class: 'choice-chips', role: 'radiogroup', 'aria-label': 'Extra-schwer-Frage' },
-      el('span', {}, 'Für welche Frage?'), photo.questions.map((q, i) => el('button', { type: 'button', class: q.hard ? 'chip active' : 'chip',
-        role: 'radio', 'aria-checked': String(!!q.hard), 'data-focus': `hard-${i}`, onclick: () => {
-          photo.questions.forEach((other, j) => { other.hard = i === j })
-          render()
-        } }, `Frage ${i + 1}`))))
+          'aria-checked': String(bonus === value), 'data-focus': `bonus-${value}`, disabled: !!taken[value] && bonus !== value,
+          'aria-describedby': taken[value] ? 'bonus-taken' : null, onclick: () => choose(value) },
+          text, taken[value] && bonus !== value && el('small', {}, 'Schon vergeben')))),
+    el('small', {}, hint),
+    takenHint && el('small', { class: 'bonus-taken', id: 'bonus-taken' }, takenHint))
 }
 
 function editor() {
   const photo = drafts[editing]
   if (!photo) return prep()
   const frame = photo.double ? ' frame-double' : photo.questions.some(q => q.hard) ? ' frame-hard' : ''
-  return [lead('Fotoalbum', 'Fragen zum Foto', drafts.length > 1 ? `Foto ${editing + 1} von ${drafts.length}` :
-    'Wähle für jede Frage einen Fragetyp und markiere die richtige Antwort.'),
+  return [lead('Fotoalbum', 'Frage zum Foto', drafts.length > 1 ? `Foto ${editing + 1} von ${drafts.length}` :
+    'Wähle einen Fragetyp und markiere die richtige Antwort.'),
     el('img', { class: `edit-photo${frame}`, src: photo.image, alt: 'Ausgewähltes Albumfoto' }),
     bonusPicker(photo),
     el('form', { class: 'form', inert: busy, onsubmit: event => {
       event.preventDefault()
       const questions = photo.questions.map(q => ({ ...q, text: q.text.trim() ? q.text : '' }))
       if (!questions.every(q => q.text && validQuestion(cleanQuestion(q)))) {
-        message = 'Jede Frage braucht einen Text, bei Einzel- und Mehrfachauswahl drei unterschiedliche Antworten und mindestens eine richtige.'
+        message = 'Die Frage braucht einen Text, bei Einzel- und Mehrfachauswahl drei unterschiedliche Antworten und mindestens eine richtige.'
         return render()
       }
       const saved = { id: photo.id, image: photo.image, questions: questions.map(cleanQuestion), ...(photo.double ? { double: true } : {}) }
@@ -453,24 +445,21 @@ function editor() {
         message = 'Ein Foto kann nicht gleichzeitig 2× und „Extra schwer“ sein.'
         return render()
       }
+      const photos = album.photos.map(p => p.id === saved.id ? saved : p)
+      if (!photos.some(p => p.id === saved.id)) photos.push(saved)
+      if (!validMarks(photos)) {
+        message = '2× und „Extra schwer“ gibt es nur einmal pro Album. Stell das andere Foto zuerst auf Normal.'
+        return render()
+      }
       void run(async () => {
-        const unmark = p => ({ ...p, ...(saved.double ? { double: undefined } : {}),
-          questions: saved.questions.some(q => q.hard) ? p.questions.map(({ hard, ...q }) => q) : p.questions })
-        const photos = album.photos.map(p => p.id === saved.id ? saved : JSON.parse(JSON.stringify(unmark(p))))
-        if (!photos.some(p => p.id === saved.id)) photos.push(saved)
-        if (!validMarks(photos)) throw new Error('Markierungen ungültig')
         await saveAlbum(photos)
         if (++editing >= drafts.length) go('prep')
         else window.scrollTo(0, 0)
       }, 'Foto und Fragen konnten nicht gespeichert werden.')
     } },
-    photo.questions.map((q, index) => questionFields(photo, q, index)),
+    questionFields(photo, photo.questions[0]),
     group(el('button', { class: 'primary', disabled: busy },
       editing + 1 < drafts.length ? 'Speichern und nächstes Foto' : 'Foto speichern'),
-    photo.questions.length < 3 && button('Frage hinzufügen', () => {
-      photo.questions.push(blankQuestion())
-      render()
-    }, { secondary: true }),
     button('Zurück zum Album', () => go('prep'), { secondary: true })))]
 }
 
@@ -852,7 +841,7 @@ addEventListener('resize', () => { fitRevealPicks(); fitLeaderboard() })
 async function init() {
   try {
     const [storedAlbum, storedIdentity, active] = await Promise.all([load('album'), load('identities'), load('active')])
-    album = storedAlbum ?? album
+    album = storedAlbum ? { ...storedAlbum, photos: storedAlbum.photos.map(oneQuestion) } : album
     identity = storedIdentity ?? identity
     const legacy = normalizeRoom(new URL(location.href).searchParams.get('raum') ?? '')
     const start = legacy ? `#/join/${legacy}` : location.hash && location.hash !== '#/' ? location.hash

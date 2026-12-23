@@ -533,6 +533,9 @@ a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
 .segment.active { background: var(--cream); color: var(--ink); box-shadow: 0 .15rem 0 #0003; }
 .segment-double.active { background: var(--gold); }
 .segment-hard.active { background: var(--red); color: white; }
+.segment:disabled { cursor: not-allowed; opacity: .5; display: grid; place-content: center; line-height: 1.1; }
+.segment small { font-size: .68rem; font-weight: 700; }
+.bonus > .bonus-taken { color: var(--cream); }
 .edit-photo.frame-double { border-color: var(--gold); box-shadow: 0 0 1.2rem #fcc53188; }
 .edit-photo.frame-hard { border-color: var(--red); box-shadow: 0 0 1.2rem #e5383b88; }
 .panel h2 .mark { margin-left: .4rem; vertical-align: middle; }

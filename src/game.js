@@ -56,6 +56,10 @@ export function validPhoto(photo) {
     !(photo.double && photo.questions.some(q => q.hard))
 }
 
+// One question per photo. Older albums may hold up to three; keep the extra hard one, otherwise the first.
+export const oneQuestion = photo => photo.questions.length <= 1 ? photo
+  : { ...photo, questions: [photo.questions.find(q => q.hard) ?? photo.questions[0]] }
+
 // Each player may mark one photo as 2× and one question as extra hard, never both on the same photo.
 export const validMarks = photos => photos.filter(p => p.double).length <= 1 &&
   photos.flatMap(p => p.questions).filter(q => q.hard).length <= 1
@@ -108,9 +112,11 @@ export function transition(game, action, now = Date.now(), random = Math.random)
     case 'deck': {
       if (game.phase !== 'lobby' || !game.players.some(p => p.id === action.id) ||
           action.photos.length < MIN_PHOTOS || action.photos.length > MAX_PHOTOS ||
-          !action.photos.every(validPhoto) || !validMarks(action.photos) || new Set(action.photos.map(p => p.id)).size !== action.photos.length) break
+          !action.photos.every(validPhoto) || new Set(action.photos.map(p => p.id)).size !== action.photos.length) break
+      const photos = action.photos.map(oneQuestion)
+      if (!validMarks(photos)) break
       return { ...game, players: game.players.map(p => p.id === action.id
-        ? { ...p, photos: action.photos, deckId: action.deckId } : p) }
+        ? { ...p, photos, deckId: action.deckId } : p) }
     }
     case 'story-length': {
       if (game.phase !== 'lobby' || !STORY_OPTIONS.includes(action.ms)) break

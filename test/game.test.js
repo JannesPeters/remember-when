@@ -1,27 +1,27 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { finishDemoGame } from '../src/demo.js'
-import { answerPoints, cleanQuestion, createGame, everyoneAnswered, INTRO_MS, scoreRound, snapshot, STORY_MS, transition, validPhoto, validQuestion } from '../src/game.js'
+import { answerPoints, cleanQuestion, createGame, everyoneAnswered, INTRO_MS, oneQuestion, scoreRound, snapshot, STORY_MS, transition, validPhoto, validQuestion } from '../src/game.js'
 
 const question = { text: 'Wo war das?', options: ['Am Meer', 'Im Wald', 'Zu Hause'], correct: 0 }
-const photos = (double = false) => Array.from({ length: 10 }, (_, i) => ({
-  id: `foto-${i}`, image: 'data:image/jpeg;base64,YQ==', questions: double ? [question, question] : [question],
+const photos = () => Array.from({ length: 10 }, (_, i) => ({
+  id: `foto-${i}`, image: 'data:image/jpeg;base64,YQ==', questions: [question],
 }))
 const send = (state, type, data, time = 1000) => transition(state, { type, ...data }, time, () => .9999)
 
-function lobby(double = false) {
+function lobby() {
   let game = createGame('ABCDEFGH')
   for (const id of ['a', 'b', 'c']) game = send(game, 'join', { id, name: id.toUpperCase() })
-  game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: photos(double) })
+  game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: photos() })
   return send(game, 'deck', { id: 'b', deckId: 'b1', photos: photos() })
 }
 
 test('demo fast-forward fills all answers and records one varied story per photo', () => {
   const samples = [0.2, 0.8, 0.1, 0.5, 0.9, 0.3, 0.7]
   let i = 0
-  const game = finishDemoGame(lobby(true), 1000, () => samples[i++ % samples.length])
+  const game = finishDemoGame(lobby(), 1000, () => samples[i++ % samples.length])
   assert.equal(game.phase, 'final')
-  assert.equal(game.log.length, 30)
+  assert.equal(game.log.length, 20)
   assert.equal(game.stories.length, 20)
   const answerTimes = []
   for (const { owner, answers, times, correct } of game.log) {
@@ -111,11 +111,9 @@ test('only the host reveal exposes accepted choices and elapsed host time', () =
   assert.deepEqual(snapshot(send(state, 'reveal')).round.results, [{ playerId: 'c', choice: 0, ms: 700 }])
 })
 
-test('multiple questions stay with their photo; paused timer and points survive serialization', () => {
-  let state = send(lobby(true), 'start')
+test('paused timer and points survive serialization', () => {
+  let state = send(lobby(), 'start')
   state = send(send(state, 'answer', { id: 'b', index: 0, choice: 0 }), 'reveal')
-  assert.equal(send(state, 'story'), state)
-  state = send(send(state, 'next'), 'reveal')
   state = send(state, 'story')
   state = send(state, 'pause', {}, 5_000)
   state = JSON.parse(JSON.stringify(state))
@@ -232,6 +230,18 @@ test('the host rejects a photo or album that combines or repeats 2× and extra h
   assert.notEqual(deck([photo('x', { double: true }), photo('y', { questions: [hard] })]), game)
 })
 
+test('older albums with several questions per photo keep one: the extra hard one, otherwise the first', () => {
+  const second = { ...question, text: 'Zweite Frage' }
+  const hard = { ...second, hard: true }
+  assert.deepEqual(oneQuestion({ id: 'x', image, questions: [question, second] }).questions, [question])
+  assert.deepEqual(oneQuestion({ id: 'x', image, questions: [question, hard] }).questions, [hard])
+  let game = createGame('ABCDEFGH')
+  for (const id of ['a', 'b']) game = send(game, 'join', { id, name: id })
+  game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: [{ id: 'x', image, questions: [question, hard, second] }] })
+  assert.deepEqual(game.players[0].photos[0].questions, [hard])
+  assert.equal(send(game, 'start').rounds.length, 1)
+})
+
 function play(questions, extra = {}) {
   let game = createGame('ABCDEFGH')
   for (const id of ['a', 'b', 'c', 'd']) game = send(game, 'join', { id, name: id.toUpperCase(), avatar: '🦊' })
@@ -294,7 +304,11 @@ test('2× and extra hard questions open after a short intro that never counts as
     assert.deepEqual(game.times, { b: 0, c: 700 })
     assert.equal(snapshot(send(game, 'reveal'), 'b').round.askedAt, undefined)
   }
-  let game = play([question, { ...question, hard: true }])
-  game = send(send(game, 'reveal'), 'next', {}, 5000)
+  let game = createGame('ABCDEFGH')
+  for (const id of ['a', 'b']) game = send(game, 'join', { id, name: id })
+  game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: [{ id: 'p', image, questions: [question] }, { id: 'q', image, questions: [{ ...question, hard: true }] }] })
+  game = send(game, 'start')
+  assert.equal(game.askedAt, 1000)
+  game = send(send(send(game, 'reveal'), 'story'), 'next', {}, 5000)
   assert.equal(game.askedAt, 5000 + INTRO_MS)
 })
