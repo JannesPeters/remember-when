@@ -443,3 +443,10 @@ a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
 }
 .panel .mark-toggle small { color: #5d6478; }
 .marks .pill { font-size: .8rem; }
+.tv-board li.tv-partial { background: #fcc5312e; box-shadow: inset .2em 0 0 var(--gold); }
+.tv-partial .tv-outcome, .tv-more-partial { color: #ffe08a; }
+.tv-gain.tv-loss { color: #ffb3b6; }
+.tv-card .marks .mark { font-size: clamp(.7rem, 1.4vh, 1rem); }
+.tv-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .4em; }
+.tv-board-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2em .8em; }
+.tv-board-head .round-result { font-size: .85em; font-weight: 750; color: var(--cream); }

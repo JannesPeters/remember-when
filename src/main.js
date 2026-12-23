@@ -447,39 +447,50 @@ const answerSeconds = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1,
 
 const formatAnswerTime = ms => ms === null ? null : `${answerSeconds.format(ms / 1000)} s`
 
-function tvLeaderboard(players, results, correct, ownerId) {
+const score = n => String(n).replace('.', ',').replace('-', '−')
+const signed = n => `${n > 0 ? '+' : ''}${score(n)}`
+const letters = choice => (Array.isArray(choice) ? choice : [choice]).map(answerLetter).join('+')
+
+function tvLeaderboard(players, r, note) {
+  const { results, ownerId } = r
   const byPlayer = new Map(results.map(result => [result.playerId, result]))
-  const gained = new Set(results.filter(result => result.choice === correct).map(result => result.playerId))
-  const before = player => player.score - Number(gained.has(player.id))
+  const full = r.double ? 2 : 1
+  // Rounds revealed before question modes have no logged points: one per exact answer.
+  const earned = id => id === ownerId ? r.ownerPoints ?? 0
+    : r.points?.[id] ?? Number(byPlayer.get(id)?.choice === r.correct)
+  const before = player => player.score - earned(player.id)
   const previous = [...players].sort((a, b) => before(b) - before(a))
   const current = [...players].sort((a, b) => b.score - a.score)
   const describe = p => {
     const answer = byPlayer.get(p.id)
-    const outcome = answer ? answer.choice === correct ? 'right' : 'wrong' : 'none'
-    const status = outcome === 'right' ? '✓ Richtig' : outcome === 'wrong' ? '✗ Falsch'
-      : p.id === ownerId ? 'Setzt aus' : 'Keine Antwort'
-    return { answer, outcome, status, points: `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}` }
+    const got = earned(p.id)
+    const outcome = answer ? got >= full ? 'right' : got > 0 ? 'partial' : 'wrong' : 'none'
+    const status = outcome === 'right' ? '✓ Richtig' : outcome === 'partial' ? '◐ Teilweise' : outcome === 'wrong' ? '✗ Falsch'
+      : p.id === ownerId ? got ? 'Setzt aus · 🔥' : 'Setzt aus' : 'Keine Antwort'
+    return { answer, outcome, status, got, total: points(p.score) }
   }
+  const icon = { right: '✓', partial: '◐', wrong: '✗' }
   // Lower ranks collapse into this compact row when full rows would get too small to read (see fitLeaderboard).
   const more = el('li', { class: 'tv-board-more', hidden: true }, el('span', { class: 'tv-more-count' }),
     current.map(p => {
-      const { outcome, status, points } = describe(p)
-      return el('span', { class: `tv-more-player tv-more-${outcome}`, title: p.name, 'aria-label': `${p.name}: ${points}, ${status}` },
-        face(p.avatar), String(p.score), outcome !== 'none' && el('small', { 'aria-hidden': 'true' }, outcome === 'right' ? '✓' : '✗'))
+      const { outcome, status, total } = describe(p)
+      return el('span', { class: `tv-more-player tv-more-${outcome}`, title: p.name, 'aria-label': `${p.name}: ${total}, ${status}` },
+        face(p.avatar), score(p.score), outcome !== 'none' && el('small', { 'aria-hidden': 'true' }, icon[outcome]))
     }))
-  return el('div', { class: 'tv-board' }, title('h2', 'Punktestand'),
+  return el('div', { class: 'tv-board' }, el('div', { class: 'tv-board-head' }, title('h2', 'Punktestand'), note),
     el('ol', { class: 'tv-list', style: `--rows: ${Math.max(1, players.length)}` }, current.map(p => {
       const oldRank = previous.findIndex(other => before(other) === before(p)) + 1
       const rank = current.findIndex(other => other.score === p.score) + 1
-      const { answer, outcome, status, points } = describe(p)
+      const { answer, outcome, status, got, total } = describe(p)
       return el('li', { class: `tv-${outcome}`, 'data-previous-index': String(previous.indexOf(p)),
         'data-previous-rank': String(oldRank) },
         el('span', { class: 'tv-rank' }, String(rank)),
         el('strong', { title: p.name }, face(p.avatar), p.name),
         el('small', { class: 'tv-outcome' }, status,
-          answer && ` · ${answerLetter(answer.choice)}`),
-        el('span', { class: 'tv-points' }, el('span', { 'aria-label': points }, String(p.score)),
-          gained.has(p.id) && el('small', { class: 'tv-gain', 'aria-label': '1 Punkt hinzugewonnen' }, '+1')))
+          answer && ` · ${letters(answer.choice)}`),
+        el('span', { class: 'tv-points' }, el('span', { 'aria-label': total }, score(p.score)),
+          got !== 0 && el('small', { class: `tv-gain${got < 0 ? ' tv-loss' : ''}`,
+            'aria-label': `${points(Math.abs(got))} ${got > 0 ? 'hinzugewonnen' : 'verloren'}` }, signed(got))))
     }), more))
 }
 
@@ -505,11 +516,12 @@ function fitLeaderboard() {
 
 // Marks the open-question answer rows in place, so the reveal keeps the exact question layout.
 function markRevealedAnswers(options, players, results, correct) {
+  const has = (value, i) => Array.isArray(value) ? value.includes(i) : value === i
   const playerById = new Map(players.map(p => [p.id, p]))
   const picks = [...results].sort((a, b) => (a.ms ?? Infinity) - (b.ms ?? Infinity))
   for (const [i, row] of [...options.children].entries()) {
-    const chosen = picks.filter(result => result.choice === i && playerById.has(result.playerId))
-    const right = i === correct
+    const chosen = picks.filter(result => has(result.choice, i) && playerById.has(result.playerId))
+    const right = has(correct, i)
     row.classList.add(right ? 'tv-right' : 'tv-wrong')
     const box = row.querySelector('.answer-static')
     box.querySelector('small')?.remove()
@@ -583,21 +595,25 @@ function animateTvLeaderboard() {
   }
 }
 
-function tvRoundView({ phase, round: r, players, index, total }, options, story, controls) {
+function tvRoundView({ phase, round: r, players, index, total }, options, story, controls, result) {
   const stage = caption => el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }),
     caption && el('figcaption', {}, face(r.ownerAvatar), caption), phase === 'story' && backButton())
   const screen = (...children) => [el('div', { class: `tv phase-${phase}${players.length > 8 ? ' tv-dense' : ''}` }, children)]
   if (phase === 'story') return screen(stage(), el('div', { class: 'tv-bar' }, story, controls))
 
-  const heading = el('p', { class: 'eyebrow' }, `Frage ${index + 1} von ${total}`)
+  const heading = el('div', { class: 'tv-heading' }, el('p', { class: 'eyebrow' }, `Frage ${index + 1} von ${total}`), marks(r.double, r.hard))
   if (phase === 'question') {
     const pending = players.filter(p => p.id !== r.ownerId && online.has(p.id) && !r.answeredBy.includes(p.id)).length
+    // Who already answered (and who sits out) would give away the owner, so this mode only shows the count.
+    const secret = r.mode === 'owner'
     return screen(
-      el('section', { class: 'tv-card tv-question' }, heading, title('h1', r.text), options, el('div', { class: 'tv-roster' },
+      el('section', { class: 'tv-card tv-question' }, heading, title('h1', r.text), options,
+        el('div', { class: 'tv-roster' },
         title('h2', `${r.answered} von ${r.answered + pending} haben geantwortet.`),
-        el('small', { class: 'tv-status-key', 'aria-hidden': 'true' },
+        !secret && el('small', { class: 'tv-status-key', 'aria-hidden': 'true' },
           '✓ Geantwortet · ○ Offen · – Setzt aus · × Nicht verbunden'),
         el('ul', { class: 'tv-list' }, players.map(p => {
+          if (secret) return el('li', {}, el('strong', { title: p.name }, face(p.avatar), p.name))
           const answered = r.answeredBy.includes(p.id)
           const waiting = p.id !== r.ownerId && online.has(p.id) && !answered
           const label = p.id === r.ownerId ? 'Setzt aus' : answered ? 'Geantwortet' : waiting ? 'Offen' : 'Nicht verbunden'
@@ -613,7 +629,7 @@ function tvRoundView({ phase, round: r, players, index, total }, options, story,
   markRevealedAnswers(options, players, r.results, r.correct)
   return screen(
     el('section', { class: 'tv-card tv-question tv-reveal' }, heading, title('h1', r.text), options,
-      tvLeaderboard(players, r.results, r.correct, r.ownerId), controls),
+      tvLeaderboard(players, r, result), controls),
     stage(`Foto von ${r.owner}`))
 }
 
@@ -697,7 +713,7 @@ function roundView(isHost) {
   const story = phase === 'story' && el('div', { class: 'story' }, title('h2', [face(r.ownerAvatar), `${r.owner} erzählt`]),
     el('p', { class: 'timer', 'data-timer': true, role: 'timer' }, formatTimer(remaining)),
     note(state.timer.deadline === null ? 'Pausiert' : 'Die Bühne gehört der Geschichte.'))
-  if (isHost) return tvRoundView(state, options, story, controls)
+  if (isHost) return tvRoundView(state, options, story, controls, result)
   return [el('div', { class: `round phase-${phase}` },
     panel(lead(`Frage ${state.index + 1} von ${state.total}`, r.text),
       story,
