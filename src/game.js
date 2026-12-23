@@ -7,12 +7,14 @@ export const MAX_PLAYERS = 12
 export const STORY_MS = 30_000
 export const STORY_OPTIONS = [15_000, 30_000, 45_000, 60_000, 90_000]
 export const REVEAL_DELAY_MS = 1_000
-export const EXTENSION_MS = 30_000
+// Each player's extra story time for the whole game, on top of the story length per photo.
+export const EXTRA_MS = 60_000
+export const EXTRA_OPTIONS = [0, 30_000, 60_000, 120_000]
 // 2× and extra hard questions open with a short splash; answers (and answer times) start after it.
 export const INTRO_MS = 1_500
 
 export const createGame = room => ({
-  room, phase: 'lobby', players: [], rounds: [], index: 0, answers: {}, timer: null, storyMs: STORY_MS,
+  room, phase: 'lobby', players: [], rounds: [], index: 0, answers: {}, timer: null, storyMs: STORY_MS, extraMs: EXTRA_MS,
 })
 
 export const MODES = ['single', 'multi', 'truefalse', 'owner']
@@ -95,6 +97,18 @@ const answerKey = choice => Array.isArray(choice) ? [...choice].sort((a, b) => a
 export const AVATARS = ['🦊', '🐻', '🐼', '🐨', '🐸', '🦉', '🐧', '🦄', '🐷', '🐱', '🐶', '🦁', '🎅', '⛄', '🦌', '🧝']
 
 const round = game => game.rounds[game.index]
+const extraLeft = game => Math.max(0, (game.extraMs ?? EXTRA_MS) - (game.extraUsed?.[round(game).owner] ?? 0))
+
+// Takes unused extra time off the clock again and charges the storyteller only for what was used.
+function stopExtra(game, now) {
+  if (!game.extra) return game
+  const { owner } = round(game)
+  const { deadline, remaining } = game.timer
+  const unused = Math.min(game.extra, deadline === null ? remaining : Math.max(0, deadline - now))
+  const used = game.extra - unused
+  return { ...game, extra: 0, extraUsed: used ? { ...game.extraUsed, [owner]: (game.extraUsed?.[owner] ?? 0) + used } : game.extraUsed,
+    timer: deadline === null ? { deadline, remaining: remaining - unused } : { deadline: deadline - unused, remaining } }
+}
 
 // Moves askedAt past the intro of a marked question, so the splash never counts as answer time.
 function ask(game, now) {
@@ -121,6 +135,10 @@ export function transition(game, action, now = Date.now(), random = Math.random)
     case 'story-length': {
       if (game.phase !== 'lobby' || !STORY_OPTIONS.includes(action.ms)) break
       return { ...game, storyMs: action.ms }
+    }
+    case 'extra-length': {
+      if (game.phase !== 'lobby' || !EXTRA_OPTIONS.includes(action.ms)) break
+      return { ...game, extraMs: action.ms }
     }
     case 'start': {
       if (game.phase !== 'lobby') break
@@ -168,7 +186,7 @@ export function transition(game, action, now = Date.now(), random = Math.random)
     }
     case 'story': {
       if (game.phase !== 'reveal' || !lastQuestionOfPhoto(game)) break
-      return { ...game, phase: 'story', storyAt: now, pausedMs: 0, timer: { deadline: now + (game.storyMs ?? STORY_MS), remaining: null } }
+      return { ...game, phase: 'story', storyAt: now, pausedMs: 0, extra: 0, timer: { deadline: now + (game.storyMs ?? STORY_MS), remaining: null } }
     }
     case 'pause': {
       if (game.phase !== 'story' || game.timer.deadline === null || game.timer.deadline <= now) break
@@ -180,11 +198,15 @@ export function transition(game, action, now = Date.now(), random = Math.random)
         timer: { deadline: now + game.timer.remaining, remaining: null } }
     }
     case 'extend': {
+      // A toggle: puts the storyteller's whole remaining extra time on the clock, or stops it again.
       if (game.phase !== 'story') break
+      if (game.extra) return stopExtra(game, now)
+      const left = extraLeft(game)
+      if (!left) break
       const { deadline, remaining } = game.timer
-      return { ...game, timer: deadline === null
-        ? { deadline, remaining: remaining + EXTENSION_MS }
-        : { deadline: Math.max(now, deadline) + EXTENSION_MS, remaining } }
+      return { ...game, extra: left, timer: deadline === null
+        ? { deadline, remaining: remaining + left }
+        : { deadline: Math.max(now, deadline) + left, remaining } }
     }
     case 'next': {
       if (game.phase !== 'story' && game.phase !== 'reveal') break
@@ -193,10 +215,9 @@ export function transition(game, action, now = Date.now(), random = Math.random)
       const end = game.timer?.deadline === null ? game.pausedAt ?? now : Math.min(now, game.timer?.deadline ?? now)
       const stories = game.phase === 'story' && game.storyAt !== undefined
         ? [...(game.stories ?? []), { owner, photo, ms: Math.max(0, end - game.storyAt - (game.pausedMs ?? 0)) }] : game.stories
-      return game.index + 1 === game.rounds.length
-        ? { ...game, phase: 'final', answers: {}, times: {}, timer: null, stories, pausedAt: undefined }
-        : ask({ ...game, phase: 'question', index: game.index + 1, answers: {}, times: {}, timer: null, stories,
-          pausedAt: undefined }, now)
+      const rest = { ...stopExtra(game, now), answers: {}, times: {}, timer: null, stories, pausedAt: undefined }
+      return game.index + 1 === game.rounds.length ? { ...rest, phase: 'final' }
+        : ask({ ...rest, phase: 'question', index: game.index + 1 }, now)
     }
   }
   return game
@@ -229,7 +250,7 @@ export function snapshot(game, id = null) {
   const disclosed = game.phase === 'reveal' || game.phase === 'story'
   return {
     room: game.room, phase: game.phase, index: game.index, total: game.rounds.length, timer: game.timer, hostTime: Date.now(),
-    storyMs: game.storyMs ?? STORY_MS,
+    storyMs: game.storyMs ?? STORY_MS, extraMs: game.extraMs ?? EXTRA_MS,
     players: game.players.map(({ id, name, avatar, score, photos }) => ({ id, name, avatar, score, count: photos.length })),
     deckId: game.players.find(p => p.id === id)?.deckId,
     round: current && {
@@ -246,6 +267,7 @@ export function snapshot(game, id = null) {
       } : {}),
       ...(disclosed ? { correct: correctOf(game, current.question, current.player.id), owner: current.player.name,
         ownerAvatar: current.player.avatar, ...outcome(game.log.at(-1), id) } : {}),
+      ...(game.phase === 'story' ? { extra: game.extra ?? 0, extraLeft: game.extra ? 0 : extraLeft(game) } : {}),
       lastOfPhoto: lastQuestionOfPhoto(game),
     },
     ...(game.phase === 'final' ? { finale: finale(game, id === null) } : {}),

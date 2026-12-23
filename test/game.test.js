@@ -119,15 +119,57 @@ test('paused timer and points survive serialization', () => {
   state = JSON.parse(JSON.stringify(state))
   assert.deepEqual(state.timer, { deadline: null, remaining: 26_000 })
   state = send(state, 'extend', {}, 6_000)
-  assert.equal(state.timer.remaining, 56_000)
+  assert.equal(state.timer.remaining, 86_000)
   state = send(state, 'resume', {}, 7_000)
-  assert.equal(state.timer.deadline, 63_000)
-  state = send(state, 'extend', {}, 94_000)
-  assert.equal(state.timer.deadline, 124_000)
+  assert.equal(state.timer.deadline, 93_000)
   state = send(state, 'next')
   while (state.phase !== 'final') state = send(send(state, 'reveal'), 'next')
   assert.equal(state.players.find(p => p.id === 'b').score, 1)
   assert.equal(snapshot(state, 'a').round, null)
+})
+
+test('extra time is a budget per player for the whole game and only used time is charged', () => {
+  let state = lobby()
+  assert.equal(snapshot(state).extraMs, 60_000)
+  assert.equal(send(state, 'extra-length', { ms: 40_000 }), state)
+  state = send(send(state, 'extra-length', { ms: 30_000 }), 'start')
+  assert.equal(send(state, 'extra-length', { ms: 60_000 }), state)
+  const story = (from, at) => send(send(send(from, 'next', {}, at), 'reveal', {}, at), 'story', {}, at)
+
+  // The clock has run out; the whole budget goes on it. Stopping takes the unused rest off again.
+  state = send(send(state, 'reveal'), 'story', {}, 1_000)
+  assert.deepEqual([snapshot(state).round.extra, snapshot(state).round.extraLeft], [0, 30_000])
+  state = send(state, 'extend', {}, 40_000)
+  assert.equal(state.timer.deadline, 70_000)
+  assert.deepEqual([snapshot(state).round.extra, snapshot(state).round.extraLeft], [30_000, 0])
+  state = send(state, 'extend', {}, 50_000)
+  assert.equal(state.timer.deadline, 50_000)
+  assert.deepEqual([snapshot(state).round.extra, snapshot(state).round.extraLeft], [0, 20_000])
+  // It can be started again in the same story; Weiter charges the same way as stopping.
+  state = send(state, 'extend', {}, 55_000)
+  assert.equal(state.timer.deadline, 75_000)
+
+  // Started with 20 s of story time left and stopped while paused: the story time is used up first.
+  state = story(state, 60_000)
+  assert.equal(snapshot(state).round.extraLeft, 15_000)
+  state = send(send(state, 'extend', {}, 70_000), 'pause', {}, 90_000)
+  assert.equal(state.timer.remaining, 15_000)
+  state = send(state, 'extend', {}, 95_000)
+  assert.deepEqual(state.timer, { deadline: null, remaining: 0 })
+  assert.deepEqual(state.extraUsed, { a: 15_000 })
+
+  state = send(story(state, 200_000), 'extend', {}, 201_000)
+  assert.equal(state.timer.deadline, 245_000)
+  state = story(state, 300_000)
+  assert.equal(snapshot(state).round.extraLeft, 0)
+  assert.equal(send(state, 'extend', {}, 301_000), state)
+  assert.deepEqual(state.extraUsed, { a: 30_000 })
+
+  // Stopping before the story time ends banks nothing, and Aus switches extra time off.
+  state = send(send(send(lobby(), 'start'), 'reveal'), 'story', {}, 1_000)
+  assert.equal(story(state, 5_000).extraUsed, undefined)
+  state = send(send(send(send(lobby(), 'extra-length', { ms: 0 }), 'start'), 'reveal'), 'story')
+  assert.equal(send(state, 'extend'), state)
 })
 
 test('the host picks the story length in the lobby and every story phase uses it', () => {
