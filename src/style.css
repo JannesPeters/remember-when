@@ -421,13 +421,6 @@ a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
 .mark.hard { background: var(--red); color: white; }
 .mode-chips, .choice-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .choice-chips > span { margin-right: .2rem; font-weight: 750; }
-.mark-toggle {
-  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 .5rem; cursor: pointer; font-weight: 800;
-}
-.mark-toggle input { accent-color: var(--red); width: 1.2rem; height: 1.2rem; }
-.mark-toggle small { grid-column: 2; color: var(--soft); font-weight: 600; font-size: .82rem; }
-.mark-toggle.disabled { cursor: default; }
-.mark-toggle.disabled span { opacity: .5; }
 .round-result { display: grid; gap: .15rem; }
 .round-result strong { color: var(--green-dark); font-family: var(--display); font-size: 1.1rem; }
 .answers li:nth-child(4) .letter { background: #7c5cc4; }
@@ -439,7 +432,6 @@ a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
   .narrow .answers.mode-owner button, .narrow .answers.mode-owner .answer-static { min-height: 3rem; }
   .round-result strong { font-size: 1rem; }
 }
-.panel .mark-toggle small { color: #5d6478; }
 .marks .pill { font-size: .8rem; }
 .tv-board li.tv-partial { background: #fcc5312e; box-shadow: inset .2em 0 0 var(--gold); }
 .tv-partial .tv-outcome, .tv-more-partial { color: #ffe08a; }
@@ -524,6 +516,23 @@ a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
   .banner-icon { font-size: 1.1rem; }
   .banner-multi { flex: 0 1 auto; }
   .banner-multi .banner-long, .banner-multi small { display: none; }
+  .edit-photo { max-height: 9rem; }
   .narrow .answers .tick { position: absolute; top: .35rem; right: .35rem; width: 1.3rem; height: 1.3rem; font-size: .8rem; }
   .narrow .answers li { position: relative; }
 }
+
+/* Editor: one bonus per photo */
+.bonus { display: grid; gap: .4rem; }
+.bonus-label { font-weight: 800; }
+.bonus > small { color: var(--soft); font-weight: 600; font-size: .85rem; }
+.segmented { display: flex; gap: .25rem; padding: .25rem; border-radius: 1rem; background: #ffffff1a; }
+.segment {
+  flex: 1 1 auto; white-space: nowrap; min-height: 2.6rem; padding: .3rem .5rem; border: 0; border-radius: .75rem; background: transparent; color: var(--cream);
+  font: inherit; font-weight: 800; font-size: .95rem; cursor: pointer;
+}
+.segment.active { background: var(--cream); color: var(--ink); box-shadow: 0 .15rem 0 #0003; }
+.segment-double.active { background: var(--gold); }
+.segment-hard.active { background: var(--red); color: white; }
+.edit-photo.frame-double { border-color: var(--gold); box-shadow: 0 0 1.2rem #fcc53188; }
+.edit-photo.frame-hard { border-color: var(--red); box-shadow: 0 0 1.2rem #e5383b88; }
+.panel h2 .mark { margin-left: .4rem; vertical-align: middle; }

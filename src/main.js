@@ -387,8 +387,8 @@ function questionFields(photo, q, index) {
         TRUE_FALSE.map((text, i) => el('button', { type: 'button', class: q.correct === i ? 'chip active' : 'chip', role: 'radio',
           'aria-checked': String(q.correct === i), 'data-focus': `tf-${index}-${i}`, onclick: () => { q.correct = i; render() } }, text)))
       : note('Alle Mitspielenden stehen automatisch zur Wahl. Richtig bist du – du setzt bei dieser Frage aus.')
-  const hardElsewhere = others.some(p => p.questions.some(x => x.hard)) || photo.questions.some(x => x !== q && x.hard)
-  return panel(title('h2', `Frage ${index + 1}`),
+  return panel(el('h2', {}, `Frage ${index + 1}`, photo.double && el('span', { class: 'mark double' }, '2×'),
+      q.hard && el('span', { class: 'mark hard' }, '🔥 Extra schwer')),
     el('div', { class: 'mode-chips', role: 'radiogroup', 'aria-label': 'Fragetyp' }, Object.entries(MODE_LABELS).map(([value, text]) =>
       el('button', { type: 'button', class: mode === value ? 'chip active' : 'chip', role: 'radio', 'aria-checked': String(mode === value),
         'data-focus': `mode-${index}-${value}`, onclick: () => { setMode(q, value); render() } }, text))),
@@ -397,31 +397,50 @@ function questionFields(photo, q, index) {
       oninput: event => { q.text = event.target.value } })),
     mode === 'multi' && note('Markiere alle richtigen Antworten. Wer nur einen Teil ohne Fehler erwischt, bekommt einen halben Punkt.'),
     answers,
-    el('label', { class: `mark-toggle${photo.double ? ' disabled' : ''}` },
-      el('input', { type: 'checkbox', checked: q.hard, disabled: photo.double, 'data-focus': `hard-${index}`, onchange: event => {
-        for (const other of photo.questions) other.hard = false
-        q.hard = event.target.checked
-        render()
-      } }), el('span', {}, '🔥 Extra schwer'),
-      el('small', {}, photo.double ? 'Nicht zusammen mit 2× möglich.'
-        : q.hard ? `Liegt niemand richtig: +${HARD_BONUS} für dich. Pro richtiger Antwort −${HARD_PENALTY}.`
-          : hardElsewhere ? 'Ersetzt deine bisherige Extra-schwer-Frage.' : 'Eine Frage pro Album.')),
-    index > 0 && button('Frage entfernen', () => { photo.questions.splice(index, 1); render() }, { secondary: true }))
+    index > 0 && button('Frage entfernen', () => {
+      const [removed] = photo.questions.splice(index, 1)
+      if (removed.hard) photo.questions[0].hard = true
+      render()
+    }, { secondary: true }))
+}
+
+// One bonus per photo: 2× counts for all its questions, extra hard for one chosen question.
+function bonusPicker(photo) {
+  const others = album.photos.filter(p => p.id !== photo.id)
+  const bonus = photo.double ? 'double' : photo.questions.some(q => q.hard) ? 'hard' : 'none'
+  const choose = value => {
+    photo.double = value === 'double'
+    const hardIndex = Math.max(0, photo.questions.findIndex(q => q.hard))
+    photo.questions.forEach((q, i) => { q.hard = value === 'hard' && i === hardIndex })
+    render()
+  }
+  const replaces = bonus === 'double' ? others.some(p => p.double) && 'Ersetzt dein bisheriges 2×-Foto.'
+    : bonus === 'hard' && others.some(p => p.questions.some(q => q.hard)) && 'Ersetzt deine bisherige Extra-schwer-Frage.'
+  const hint = bonus === 'double' ? 'Alle Fragen zu diesem Foto zählen doppelt. Ein Foto pro Album.'
+    : bonus === 'hard' ? `Liegt niemand richtig: +${HARD_BONUS} für dich. Pro richtiger Antwort −${HARD_PENALTY}. Eine Frage pro Album.`
+      : 'Kein Bonus.'
+  return el('div', { class: 'bonus' }, el('span', { class: 'bonus-label', id: 'bonus-label' }, 'Bonus für dieses Foto'),
+    el('div', { class: 'segmented', role: 'radiogroup', 'aria-labelledby': 'bonus-label' },
+      [['none', 'Normal'], ['double', '2× Punkte'], ['hard', '🔥 Extra schwer']].map(([value, text]) =>
+        el('button', { type: 'button', class: `segment segment-${value}${bonus === value ? ' active' : ''}`, role: 'radio',
+          'aria-checked': String(bonus === value), 'data-focus': `bonus-${value}`, onclick: () => choose(value) }, text))),
+    el('small', {}, hint, replaces && ` ${replaces}`),
+    bonus === 'hard' && photo.questions.length > 1 && el('div', { class: 'choice-chips', role: 'radiogroup', 'aria-label': 'Extra-schwer-Frage' },
+      el('span', {}, 'Für welche Frage?'), photo.questions.map((q, i) => el('button', { type: 'button', class: q.hard ? 'chip active' : 'chip',
+        role: 'radio', 'aria-checked': String(!!q.hard), 'data-focus': `hard-${i}`, onclick: () => {
+          photo.questions.forEach((other, j) => { other.hard = i === j })
+          render()
+        } }, `Frage ${i + 1}`))))
 }
 
 function editor() {
   const photo = drafts[editing]
   if (!photo) return prep()
-  const hard = photo.questions.some(q => q.hard)
-  const doubleElsewhere = album.photos.some(p => p.id !== photo.id && p.double)
+  const frame = photo.double ? ' frame-double' : photo.questions.some(q => q.hard) ? ' frame-hard' : ''
   return [lead('Fotoalbum', 'Fragen zum Foto', drafts.length > 1 ? `Foto ${editing + 1} von ${drafts.length}` :
     'Wähle für jede Frage einen Fragetyp und markiere die richtige Antwort.'),
-    el('img', { class: 'edit-photo', src: photo.image, alt: 'Ausgewähltes Albumfoto' }),
-    el('label', { class: `mark-toggle${hard ? ' disabled' : ''}` },
-      el('input', { type: 'checkbox', checked: photo.double, disabled: hard, 'data-focus': 'double',
-        onchange: event => { photo.double = event.target.checked; render() } }), el('span', {}, '2× Doppelte Punkte'),
-      el('small', {}, hard ? 'Nicht zusammen mit „Extra schwer“ möglich.'
-        : doubleElsewhere ? 'Ersetzt dein bisheriges 2×-Foto.' : 'Ein Foto pro Album.')),
+    el('img', { class: `edit-photo${frame}`, src: photo.image, alt: 'Ausgewähltes Albumfoto' }),
+    bonusPicker(photo),
     el('form', { class: 'form', inert: busy, onsubmit: event => {
       event.preventDefault()
       const questions = photo.questions.map(q => ({ ...q, text: q.text.trim() ? q.text : '' }))
