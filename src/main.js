@@ -407,10 +407,8 @@ function bonusPicker(photo) {
     photo.questions.forEach(q => { q.hard = value === 'hard' })
     render()
   }
-  // Each bonus belongs to one photo per album; another photo has to go back to Normal before it can move.
-  const taken = { double: others.some(p => p.double), hard: others.some(p => p.questions.some(q => q.hard)) }
-  const takenNames = [taken.double && '2×', taken.hard && 'Extra schwer'].filter(Boolean)
-  const takenHint = takenNames.length > 0 && `${takenNames.join(' und ')} ${takenNames.length > 1 ? 'sind' : 'ist'} schon bei einem anderen Foto vergeben. Stell es dort auf Normal, um es hier zu nutzen.`
+  const replaces = bonus === 'double' ? others.some(p => p.double) && 'Ersetzt dein bisheriges 2×-Foto.'
+    : bonus === 'hard' && others.some(p => p.questions.some(q => q.hard)) && 'Ersetzt deine bisherige Extra-schwer-Frage.'
   const hint = bonus === 'double' ? 'Die Frage zu diesem Foto zählt doppelt. Ein Foto pro Album.'
     : bonus === 'hard' ? `Liegt niemand richtig: +${HARD_BONUS} für dich. Pro richtiger Antwort −${HARD_PENALTY}. Ein Foto pro Album.`
       : 'Kein Bonus.'
@@ -418,11 +416,8 @@ function bonusPicker(photo) {
     el('div', { class: 'segmented', role: 'radiogroup', 'aria-labelledby': 'bonus-label' },
       [['none', 'Normal'], ['double', '2× Punkte'], ['hard', '🔥 Extra schwer']].map(([value, text]) =>
         el('button', { type: 'button', class: `segment segment-${value}${bonus === value ? ' active' : ''}`, role: 'radio',
-          'aria-checked': String(bonus === value), 'data-focus': `bonus-${value}`, disabled: !!taken[value] && bonus !== value,
-          'aria-describedby': taken[value] ? 'bonus-taken' : null, onclick: () => choose(value) },
-          text, taken[value] && bonus !== value && el('small', {}, 'Schon vergeben')))),
-    el('small', {}, hint),
-    takenHint && el('small', { class: 'bonus-taken', id: 'bonus-taken' }, takenHint))
+          'aria-checked': String(bonus === value), 'data-focus': `bonus-${value}`, onclick: () => choose(value) }, text))),
+    el('small', {}, hint, replaces && ` ${replaces}`))
 }
 
 function editor() {
@@ -445,13 +440,12 @@ function editor() {
         message = 'Ein Foto kann nicht gleichzeitig 2× und „Extra schwer“ sein.'
         return render()
       }
-      const photos = album.photos.map(p => p.id === saved.id ? saved : p)
-      if (!photos.some(p => p.id === saved.id)) photos.push(saved)
-      if (!validMarks(photos)) {
-        message = '2× und „Extra schwer“ gibt es nur einmal pro Album. Stell das andere Foto zuerst auf Normal.'
-        return render()
-      }
       void run(async () => {
+        const unmark = p => ({ ...p, ...(saved.double ? { double: undefined } : {}),
+          questions: saved.questions.some(q => q.hard) ? p.questions.map(({ hard, ...q }) => q) : p.questions })
+        const photos = album.photos.map(p => p.id === saved.id ? saved : JSON.parse(JSON.stringify(unmark(p))))
+        if (!photos.some(p => p.id === saved.id)) photos.push(saved)
+        if (!validMarks(photos)) throw new Error('Markierungen ungültig')
         await saveAlbum(photos)
         if (++editing >= drafts.length) go('prep')
         else window.scrollTo(0, 0)
