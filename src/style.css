@@ -83,7 +83,8 @@ button:disabled { cursor: default; opacity: .5; }
   display: grid; align-items: center; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: clamp(1rem, 4vw, 3rem); padding-block: clamp(.5rem, 3vw, 2rem);
 }
-.hero-art { width: 100%; max-width: 26rem; justify-self: center; filter: drop-shadow(0 1rem 2rem #0006); }
+.hero h1 { font-size: clamp(2.2rem, 5vw, 4rem); }
+.hero-art { width: 100%; max-width: 19rem; justify-self: center; filter: drop-shadow(0 1rem 2rem #0006); }
 
 .cards, .album-grid, .lobby, .round { display: grid; gap: 1rem; }
 .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -182,8 +183,8 @@ footer { padding: .5rem 1rem 1.75rem; color: var(--soft); text-align: center; fo
   .cards { grid-template-columns: 1fr; }
   .cards .panel { grid-template-rows: auto; }
   .hero { grid-template-columns: 1fr; }
-  .hero-art { max-width: 13rem; }
-  .hero h1 { font-size: clamp(2.6rem, 12vw, 3.8rem); }
+  .hero-art { max-width: 10rem; }
+  .hero h1 { font-size: clamp(2.2rem, 10vw, 3.2rem); }
 }
 
 .demo-link { text-align: center; color: var(--soft); font-size: .95rem; }
@@ -201,6 +202,8 @@ footer { padding: .5rem 1rem 1.75rem; color: var(--soft); text-align: center; fo
   .site-header .secondary, .site-header .pill { min-height: 2rem; padding: .2rem .8rem; font-size: .9rem; }
   .main { padding: .35rem 1rem .6rem; gap: .5rem; }
   h1 { font-size: 1.9rem; }
+  .hero h1 { font-size: 1.65rem; }
+  .hero-art { max-width: 13rem; }
   h2 { font-size: 1.15rem; }
   .round h1 { font-size: 1.3rem; }
   .lead { gap: .2rem; }
