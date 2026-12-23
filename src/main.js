@@ -440,7 +440,7 @@ function markRevealedAnswers(options, players, results, correct) {
   for (const [i, row] of [...options.children].entries()) {
     const chosen = picks.filter(result => result.choice === i && playerById.has(result.playerId))
     const right = i === correct
-    row.classList.add(right ? 'tv-right' : chosen.length ? 'tv-wrong' : 'tv-unpicked')
+    row.classList.add(right ? 'tv-right' : 'tv-wrong')
     const box = row.querySelector('.answer-static')
     box.querySelector('small')?.remove()
     box.append(el('span', { class: 'tv-picks' },

@@ -307,9 +307,6 @@ a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
 .tv-reveal .answers li.tv-wrong { background: #f9dede; box-shadow: 0 .25rem 0 var(--red-dark), inset 0 0 0 3px var(--red); }
 .tv-reveal .answers li.tv-wrong .answer-static { color: var(--red-dark); }
 .tv-reveal .answers li.tv-wrong .letter { background: var(--red-dark); color: white; }
-.tv-reveal .answers li.tv-unpicked { background: #ffffff14; box-shadow: 0 .25rem 0 #0c1430; }
-.tv-reveal .answers li.tv-unpicked .answer-static { color: var(--soft); }
-.tv-reveal .answers li.tv-unpicked .letter { background: #ffffff1a; color: var(--soft); }
 .tv-picks {
   position: absolute; right: .45em; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: .3em;
   overflow: hidden; white-space: nowrap; font-size: .68em;
