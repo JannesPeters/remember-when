@@ -74,6 +74,8 @@ const navigate = (hash, replace = false) => {
 }
 const go = target => navigate(paths[target] ?? target)
 const parent = () => ({ edit: '#/album', player: '#/', host: '#/' })[view] ?? '#/'
+const backButton = () => el('button', { type: 'button', class: 'back', 'aria-label': 'Zurück', title: 'Zurück',
+  'data-focus': 'back', onclick: () => navigate(demo && view === 'player' ? '#/demo' : demo ? '#/' : parent()) }, '←')
 const setStatus = text => {
   if (status === text) return
   status = text
@@ -515,7 +517,7 @@ function animateTvLeaderboard() {
 
 function tvRoundView({ phase, round: r, players, index, total }, options, story, controls) {
   const stage = caption => el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }),
-    caption && el('figcaption', {}, face(r.ownerAvatar), caption))
+    caption && el('figcaption', {}, face(r.ownerAvatar), caption), phase === 'story' && backButton())
   const screen = (...children) => [el('div', { class: `tv phase-${phase}${players.length > 8 ? ' tv-dense' : ''}` }, children)]
   if (phase === 'story') return screen(stage(), el('div', { class: 'tv-bar' }, story, controls))
 
@@ -651,11 +653,11 @@ async function openHostAfterFinish() {
 function render() {
   const focus = document.activeElement?.dataset.focus
   const tv = view === 'host' && ['question', 'reveal', 'story', 'final'].includes(state?.phase)
+  const showHeader = (view !== 'home' || demo) && !(view === 'host' && state?.phase === 'story')
   root.className = tv ? 'host-mode tv-mode' : view === 'host' ? 'host-mode' : ''
-  root.replaceChildren(...view === 'home' && !demo ? [] : [el('header', { class: 'site-header' }, el('div', { class: 'header-inner' },
+  root.replaceChildren(...!showHeader ? [] : [el('header', { class: 'site-header' }, el('div', { class: 'header-inner' },
     el('div', { class: 'brand-row' },
-      view !== 'home' && el('button', { type: 'button', class: 'back', 'aria-label': 'Zurück', title: 'Zurück',
-        'data-focus': 'back', onclick: () => navigate(demo && view === 'player' ? '#/demo' : demo ? '#/' : parent()) }, '←'),
+      view !== 'home' && backButton(),
       el('a', { class: 'brand', href: '#/', 'aria-label': 'Weißt du noch? – zur Startseite' },
         el('span', { class: 'brand-icon', 'aria-hidden': 'true' }, '★'), 'Weißt du noch?')),
     demo ? el('div', { class: 'actions' }, pill('Demo'),

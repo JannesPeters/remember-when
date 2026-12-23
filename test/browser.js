@@ -37,6 +37,16 @@ async function fitsTv(tab) {
   await tab.setViewportSize(viewport)
 }
 
+async function storyTv(tab) {
+  const story = tab.locator('.tv.phase-story')
+  await story.waitFor()
+  assert.equal(await tab.locator('.site-header').count(), 0)
+  assert.equal(await button(tab, 'Zurück').count(), 1)
+  await story.locator('.stage').getByRole('button', { name: 'Zurück', exact: true }).waitFor()
+  await story.getByRole('timer').waitFor()
+  await fitsTv(tab)
+}
+
 async function prepare(tab) {
   await tab.goto(app)
   await button(tab, 'Album vorbereiten').click()
@@ -160,9 +170,10 @@ try {
   await button(host, 'Erzählzeit starten').click()
   await button(host, 'Pausieren').click()
   await visible(guesser, 'Pausiert')
+  await guesser.locator('.site-header').waitFor()
   assert.equal(await host.locator('.tv :is(.answers, .tv-picks, .tv-board)').count(), 0)
   assert.equal(await host.getByAltText('Aktuelles Quizfoto').count(), 1)
-  await fitsTv(host)
+  await storyTv(host)
   await shot(host, 'host-story-paused')
   const before = await host.getByRole('timer').innerText()
   const seconds = clock => clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
@@ -182,7 +193,7 @@ try {
   await host.waitForURL(hostUrl)
   await visible(host, 'Pausiert')
   host.once('dialog', dialog => dialog.accept())
-  await host.getByRole('link', { name: /zur Startseite/ }).click()
+  await host.locator('.stage').getByRole('button', { name: 'Zurück', exact: true }).click()
   await visible(host, 'Der große Bildschirm')
   assert.equal(new URL(host.url()).hash, '#/')
   await host.goBack()
@@ -200,6 +211,7 @@ try {
   await button(host, 'Fortsetzen').click()
   await visible(guesser, 'Die Bühne gehört der Geschichte.', 45_000)
   await button(host, 'Weiter').click()
+  await host.locator('.site-header').getByRole('link', { name: /zur Startseite/ }).waitFor()
 
   for (let i = 2; i <= 20; i++) {
     await visible(host, `Frage ${i} von 20`)
@@ -212,6 +224,9 @@ try {
   }
   await shot(host, 'host-final-scores')
   await shot(players[0], 'phone-final-scores')
+  await host.getByRole('link', { name: /zur Startseite/ }).click()
+  await visible(host, 'Der große Bildschirm')
+  assert.equal(new URL(host.url()).hash, '#/')
   const demo = await page({ width: 844, height: 390 })
   await demo.goto(app)
   await button(demo, 'Demo starten').click()
@@ -232,7 +247,11 @@ try {
   await button(demo, 'Handy-Ansicht').waitFor()
   assert.equal(new URL(demo.url()).hash, '#/demo')
   assert.equal(await demo.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0)
-  for (let i = 1; i <= 12; i++) {
+  await button(demo, 'Erzählzeit starten').click({ timeout: 15_000 })
+  await storyTv(demo)
+  await button(demo, 'Weiter').click()
+  await button(demo, 'Handy-Ansicht').waitFor()
+  for (let i = 2; i <= 12; i++) {
     await visible(demo, `Frage ${i} von 12`)
     await button(demo, 'Erzählzeit überspringen').click({ timeout: 15_000 })
   }
