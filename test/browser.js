@@ -26,6 +26,7 @@ async function fitsTv(tab) {
     const clipped = await tab.locator('.tv').evaluate(tv => {
       const bounds = tv.getBoundingClientRect()
       return [...tv.querySelectorAll('h1, h2, .stage, li, button, .timer')].find(el => {
+        if (!el.getClientRects().length) return false
         const rect = el.getBoundingClientRect()
         return rect.bottom > Math.min(bounds.bottom, innerHeight) + 1 || rect.right > bounds.right + 1 ||
           rect.top < bounds.top - 1 || rect.left < bounds.left - 1
@@ -110,6 +111,7 @@ try {
   await join(guest, code, 'Elch', `${app}?raum=${code}`)
   await visible(guest, 'Du rätst ohne eigene Fotos mit. Gleich geht es los.')
   await visible(host, 'Ohne Fotos')
+  await visible(host, '3/12')
   assert.equal(await host.getByText('10 Fotos', { exact: true }).count(), 2)
   await shot(host, 'host-lobby')
   await button(host, 'Spiel starten').click()

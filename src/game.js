@@ -3,6 +3,7 @@ import { finale } from './finale-data.js'
 export const MIN_PHOTOS = 1
 export const MAX_PHOTOS = 40
 export const MAX_IMAGE = 500_000
+export const MAX_PLAYERS = 12
 export const STORY_MS = 30_000
 export const STORY_OPTIONS = [15_000, 30_000, 45_000, 60_000, 90_000]
 export const REVEAL_DELAY_MS = 1_000
@@ -34,7 +35,7 @@ const round = game => game.rounds[game.index]
 export function transition(game, action, now = Date.now(), random = Math.random) {
   switch (action.type) {
     case 'join': {
-      if (game.phase !== 'lobby' || game.players.length >= 16 || game.players.some(p => p.id === action.id)) break
+      if (game.phase !== 'lobby' || game.players.length >= MAX_PLAYERS || game.players.some(p => p.id === action.id)) break
       return { ...game, players: [...game.players, { id: action.id, name: action.name,
         avatar: AVATARS.includes(action.avatar) ? action.avatar : AVATARS[game.players.length % AVATARS.length], photos: [], deckId: null, score: 0 }] }
     }

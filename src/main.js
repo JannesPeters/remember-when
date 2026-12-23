@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import { AVATARS, createGame, MAX_PHOTOS, STORY_OPTIONS, validPhoto, validQuestion } from './game.js'
+import { AVATARS, createGame, MAX_PHOTOS, MAX_PLAYERS, STORY_OPTIONS, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { DEMO_PHONE, demoGame } from './demo.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
@@ -383,15 +383,25 @@ function tvLeaderboard(players, results, correct, ownerId) {
   const before = player => player.score - Number(gained.has(player.id))
   const previous = [...players].sort((a, b) => before(b) - before(a))
   const current = [...players].sort((a, b) => b.score - a.score)
+  const describe = p => {
+    const answer = byPlayer.get(p.id)
+    const outcome = answer ? answer.choice === correct ? 'right' : 'wrong' : 'none'
+    const status = outcome === 'right' ? '✓ Richtig' : outcome === 'wrong' ? '✗ Falsch'
+      : p.id === ownerId ? 'Setzt aus' : 'Keine Antwort'
+    return { answer, outcome, status, points: `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}` }
+  }
+  // Lower ranks collapse into this compact row when full rows would get too small to read (see fitLeaderboard).
+  const more = el('li', { class: 'tv-board-more', hidden: true }, el('span', { class: 'tv-more-count' }),
+    current.map(p => {
+      const { outcome, status, points } = describe(p)
+      return el('span', { class: `tv-more-player tv-more-${outcome}`, title: p.name, 'aria-label': `${p.name}: ${points}, ${status}` },
+        face(p.avatar), String(p.score), outcome !== 'none' && el('small', { 'aria-hidden': 'true' }, outcome === 'right' ? '✓' : '✗'))
+    }))
   return el('div', { class: 'tv-board' }, title('h2', 'Punktestand'),
     el('ol', { class: 'tv-list', style: `--rows: ${Math.max(1, players.length)}` }, current.map(p => {
       const oldRank = previous.findIndex(other => before(other) === before(p)) + 1
       const rank = current.findIndex(other => other.score === p.score) + 1
-      const points = `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}`
-      const answer = byPlayer.get(p.id)
-      const outcome = answer ? answer.choice === correct ? 'right' : 'wrong' : 'none'
-      const status = outcome === 'right' ? '✓ Richtig' : outcome === 'wrong' ? '✗ Falsch'
-        : p.id === ownerId ? 'Setzt aus' : 'Keine Antwort'
+      const { answer, outcome, status, points } = describe(p)
       return el('li', { class: `tv-${outcome}`, 'data-previous-index': String(previous.indexOf(p)),
         'data-previous-rank': String(oldRank) },
         el('span', { class: 'tv-rank' }, String(rank)),
@@ -400,7 +410,27 @@ function tvLeaderboard(players, results, correct, ownerId) {
           answer && ` · ${answerLetter(answer.choice)}`),
         el('span', { class: 'tv-points' }, el('span', { 'aria-label': points }, String(p.score)),
           gained.has(p.id) && el('small', { class: 'tv-gain', 'aria-label': '1 Punkt hinzugewonnen' }, '+1')))
-    })))
+    }), more))
+}
+
+// Keeps the single-column leaderboard readable without scrolling: rows stop shrinking at a minimum size,
+// and the lowest ranks that no longer fit move into one compact row of avatars and points.
+function fitLeaderboard() {
+  const list = root.querySelector('.tv-board ol')
+  if (!list) return
+  const rows = [...list.querySelectorAll('li[data-previous-index]')]
+  const more = list.querySelector('.tv-board-more')
+  const chips = [...more.querySelectorAll('.tv-more-player')]
+  for (let shown = rows.length; shown >= 1; shown--) {
+    // A "+1" row would take the same space as the row it replaces.
+    if (shown === rows.length - 1) continue
+    rows.forEach((row, i) => { row.hidden = i >= shown })
+    chips.forEach((chip, i) => { chip.hidden = i < shown })
+    more.hidden = shown === rows.length
+    more.firstChild.textContent = `+${rows.length - shown}`
+    list.style.setProperty('--rows', String(shown === rows.length ? shown : shown + 1))
+    if (list.scrollHeight <= list.clientHeight + 1) break
+  }
 }
 
 // Marks the open-question answer rows in place, so the reveal keeps the exact question layout.
@@ -461,13 +491,14 @@ function animateTvLeaderboard() {
   if (animatedReveal === reveal) return
   animatedReveal = reveal
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  const rows = [...root.querySelectorAll('.tv-board li')]
+  const rows = [...root.querySelectorAll('.tv-board li[data-previous-index]')]
   const positions = rows.map(row => row.getBoundingClientRect())
   for (const [i, row] of rows.entries()) {
+    if (row.hidden) continue
     const { left, top } = positions[row.dataset.previousIndex]
     const dx = left - positions[i].left
     const dy = top - positions[i].top
-    if (dx || dy) row.animate([
+    if ((dx || dy) && !rows[row.dataset.previousIndex].hidden) row.animate([
       { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0)' },
     ], { duration: 750, delay: 280, fill: 'backwards', easing: 'ease-in-out' })
     const rank = row.querySelector('.tv-rank')
@@ -530,7 +561,9 @@ function hostLobby() {
             await navigator.clipboard.writeText(invite(state.room))
             message = 'Einladungslink kopiert.'
           }, 'Der Link konnte nicht kopiert werden. Nutze den QR-Code oder Raumcode.'), { secondary: true })))),
-      panel(title('h2', 'Wer spielt mit?'),
+      panel(el('div', { class: 'roster-head' }, title('h2', 'Wer spielt mit?'),
+        el('span', { class: 'pill', 'aria-label': `${state.players.length} von ${MAX_PLAYERS} Plätzen belegt` },
+          `${state.players.length}/${MAX_PLAYERS}`)),
         state.players.length ? el('ul', { class: 'roster' }, state.players.map(p => el('li', {},
           el('strong', {}, face(p.avatar), p.name), pill(!online.has(p.id) ? 'Nicht verbunden' : p.count ? photoCount(p.count) : 'Ohne Fotos'))))
           : note('Noch ist niemand im Raum.'),
@@ -637,6 +670,7 @@ function render() {
       view === 'edit' ? editor() : gameView(view === 'host')),
   el('footer', {}, 'Ein Abend. Viele Geschichten.'))
   fitRevealPicks()
+  fitLeaderboard()
   animateTvLeaderboard()
   if (focus) [...root.querySelectorAll('[data-focus]')].find(node => node.dataset.focus === focus)?.focus({ preventScroll: true })
 }
@@ -650,7 +684,7 @@ setInterval(() => {
   const pause = root.querySelector('button[data-focus="Pausieren"]')
   if (pause) pause.disabled = state.timer.deadline <= now
 }, 250)
-addEventListener('resize', fitRevealPicks)
+addEventListener('resize', () => { fitRevealPicks(); fitLeaderboard() })
 
 async function init() {
   try {
