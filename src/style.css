@@ -302,32 +302,49 @@ a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
 .tv-roster small { color: var(--soft); }
 .tv-status-icon, .tv-status-key { display: none; }
 .tv-answered, .tv-roster .tv-answered small { color: #a4e5bc; }
-.tv-reveal { grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; }
-.tv-reveal-lists { min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tv-gap); font-size: .85em; }
-.tv-answers-given, .tv-board { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: start; gap: calc(var(--tv-gap) * .6); }
-.tv-reveal-lists h2 { font-size: 1em; }
-.tv-reveal-lists strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tv-reveal h1 { font-size: clamp(.98rem, 3.55vh, 2.7rem); }
-.tv-correct {
-  display: grid; gap: .15em; padding: .4em .6em; border-radius: .5rem;
-  background: #dff2e6; color: var(--green-dark); overflow-wrap: anywhere;
+.tv-reveal .answer-static { position: relative; }
+.tv-reveal .answers li.tv-right .letter { background: var(--green-dark); color: white; }
+.tv-reveal .answers li.tv-wrong { background: #f9dede; box-shadow: 0 .25rem 0 var(--red-dark), inset 0 0 0 3px var(--red); }
+.tv-reveal .answers li.tv-wrong .answer-static { color: var(--red-dark); }
+.tv-reveal .answers li.tv-wrong .letter { background: var(--red-dark); color: white; }
+.tv-reveal .answers li.tv-unpicked { background: #ffffff14; box-shadow: 0 .25rem 0 #0c1430; }
+.tv-reveal .answers li.tv-unpicked .answer-static { color: var(--soft); }
+.tv-reveal .answers li.tv-unpicked .letter { background: #ffffff1a; color: var(--soft); }
+.tv-picks {
+  position: absolute; right: .45em; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: .3em;
+  overflow: hidden; white-space: nowrap; font-size: .68em;
 }
-.tv-correct strong { font-size: .82em; }
-.tv-correct span { font-size: 1.25em; font-weight: 850; }
-.tv-answer-key {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25em .8em;
-  list-style: none; margin: 0; padding: 0; color: var(--soft); font-size: .82em; overflow-wrap: anywhere;
+.tv-check { font-size: 1.45em; line-height: 1; color: var(--green-dark); }
+.tv-pick, .tv-pick-more {
+  display: inline-flex; align-items: center; gap: .25em; padding: .12em .45em; border-radius: 99em;
+  background: #ffffffc4; font-weight: 850;
 }
-.tv-results, .tv-board .tv-list { align-content: start; }
-.tv-results li, .tv-board li { display: grid; align-items: center; padding: .28em .45em; gap: .35em; }
-.tv-results li { grid-template-columns: minmax(0, 1fr) auto auto; }
-.tv-results time, .tv-points { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tv-reveal-actions { display: flex; justify-content: flex-end; }
+.tv-pick .face { margin: 0; }
+.tv-pick time { font-weight: 650; opacity: .75; font-variant-numeric: tabular-nums; }
+.tv-picks[data-fit="name"] time, .tv-picks[data-fit="face"] time, .tv-picks[data-fit="face"] .tv-pick-name { display: none; }
+.tv-pick[hidden], .tv-pick-more[hidden] { display: none; }
+.tv-board { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: calc(var(--tv-gap) * .6); }
+.tv-board h2 { font-size: 1em; }
+.tv-board .tv-list {
+  --board-gap: clamp(.15rem, .5vh, .45rem);
+  container-type: size; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--board-gap);
+}
+.tv-board li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .45em; padding: .12em .45em;
+  font-size: min(1em, calc((100cqh - (var(--rows) - 1) * var(--board-gap)) / var(--rows) / 1.62));
+}
+.tv-board li .tv-rank { height: 1.3em; min-width: 1.5em; }
+.tv-board strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-board li.tv-right { background: #2f8a5f40; box-shadow: inset .2em 0 0 #4fc08a; }
+.tv-board li.tv-wrong { background: #e5383b2e; box-shadow: inset .2em 0 0 var(--red); }
+.tv-outcome { white-space: nowrap; font-size: .8em; font-weight: 800; color: var(--soft); }
+.tv-right .tv-outcome { color: #a4e5bc; }
+.tv-wrong .tv-outcome { color: #ffb3b6; }
+.tv-points { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .stage figcaption {
   position: absolute; left: .6em; bottom: .6em; max-width: calc(100% - 1.2em); padding: .2em .65em; border-radius: 99em;
   background: #0c1430d9; color: white; font-size: .85em; font-weight: 700; overflow-wrap: anywhere;
 }
-.tv-board li { grid-template-columns: auto minmax(0, 1fr) auto; }
 .tv-rank {
   position: relative; display: grid; place-items: center; min-width: 1.6em; height: 1.6em;
   border-radius: .4em; background: var(--night); color: var(--gold); font-weight: 800;
@@ -339,7 +356,7 @@ a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
   font-size: clamp(.67rem, 1.65vh, 1.15rem);
 }
 .tv-dense .tv-roster li { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .22em; }
-.tv-dense .tv-reveal-lists .tv-list { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-flow: row; }
+.tv-dense .tv-board .tv-list { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-flow: row; font-size: inherit; }
 .stage {
   position: relative; min-height: 0; margin: 0; overflow: hidden; border: .35rem solid white;
   border-radius: 1rem; background: #0c1430; box-shadow: 0 .8rem 2rem #0007;
@@ -363,11 +380,7 @@ a.brand { color: inherit; text-decoration: none; border-radius: .7rem; }
   .tv-dense .tv-status-icon, .tv-dense .tv-status-key { display: inline; }
   .tv-dense .tv-status-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tv-dense .tv-rank { height: 1.4em; }
-  .tv.phase-reveal { --tv-gap: .3rem; }
   .tv.phase-question, .tv.phase-reveal { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
-  .tv-dense .tv-reveal { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
-  .tv-dense .tv-reveal h1 { display: none; }
-  .tv-reveal .tv-list li { padding-block: .15em; }
   .story-length { gap: .3rem; font-size: .85rem; }
 }
 @media (orientation: landscape) and (max-height: 500px) {
