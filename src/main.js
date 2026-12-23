@@ -74,7 +74,7 @@ function introSplash(r, own) {
     r.double
       ? [el('div', { class: 'intro-sparks', 'aria-hidden': 'true' }, Array.from({ length: 18 }, (_, i) =>
           el('i', { style: `--a: ${i * 20}deg; --d: ${9 + (i * 7) % 5 * 1.5}em` }))),
-        el('strong', {}, '2×', el('span', {}, 'Punkte!')), el('small', {}, 'Diese Frage zählt doppelt.')]
+        el('strong', {}, '2×', el('span', {}, 'Doppelte'), el('span', {}, 'Punkte')), el('small', {}, 'Diese Frage zählt doppelt.')]
       : [el('div', { class: 'intro-flames', 'aria-hidden': 'true' }),
         el('strong', {}, '🔥 Extra', el('span', {}, 'schwer')), el('small', {}, hardRule(own))])
 }
