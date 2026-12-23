@@ -577,7 +577,7 @@ function render() {
   const focus = document.activeElement?.dataset.focus
   const tv = view === 'host' && ['question', 'reveal', 'story', 'final'].includes(state?.phase)
   root.className = tv ? 'host-mode tv-mode' : view === 'host' ? 'host-mode' : ''
-  root.replaceChildren(el('header', { class: 'site-header' }, el('div', { class: 'header-inner' },
+  root.replaceChildren(...view === 'home' && !demo ? [] : [el('header', { class: 'site-header' }, el('div', { class: 'header-inner' },
     el('div', { class: 'brand-row' },
       view !== 'home' && el('button', { type: 'button', class: 'back', 'aria-label': 'Zurück', title: 'Zurück',
         'data-focus': 'back', onclick: () => navigate(demo && view === 'player' ? '#/demo' : demo ? '#/' : parent()) }, '←'),
@@ -588,7 +588,7 @@ function render() {
       state?.phase !== 'final' && button('Zum Ende ⏭', () => demo.finish(), { secondary: true }),
       button('Beenden', endDemo, { secondary: true })) : [
       view === 'host' && pill('Spielleitung'),
-      view === 'player' && room && pill(`Raum ${room}`)])),
+      view === 'player' && room && pill(`Raum ${room}`)]))],
   el('main', { class: view === 'host' ? 'main wide' : ['home', 'prep'].includes(view) ? 'main' : 'main narrow' },
     (message || status) && el('p', { class: 'notice', role: 'status' }, message || status),
     view === 'home' ? home() : view === 'join' ? joinForm() : view === 'prep' ? prep() :
