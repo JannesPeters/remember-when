@@ -126,7 +126,9 @@ export function candidates(game) {
   let changes = 0
   const wasLast = new Set()
   log.forEach((e, i) => {
-    for (const [id, choice] of Object.entries(e.answers)) if (choice === e.correct && id in scores) scores[id]++
+    // Logs from before question modes have no points: one per exact answer.
+    for (const [id, choice] of Object.entries(e.answers)) if (id in scores) scores[id] += e.points?.[id] ?? (choice === e.correct ? 1 : 0)
+    if (e.owner in scores) scores[e.owner] += e.ownerPoints ?? 0
     const values = Object.values(scores)
     const top = Math.max(...values)
     const leaders = players.filter(p => scores[p.id] === top)
@@ -140,12 +142,13 @@ export function candidates(game) {
   const final = [...players].sort((a, b) => scores[b.id] - scores[a.id])
   if (log.length && final.length >= 2) {
     const [first, second] = final
+    const lead = scores[first.id] - scores[second.id]
     const tied = final.filter(p => scores[p.id] === scores[first.id])
     if (tied.length > 1 && scores[first.id] > 0) add('race', 0.9, '🤝', 'Kopf an Kopf', tied.length === 2
       ? `${name(first.id)} und ${name(second.id)} gleichauf`
       : `${tied.length} teilen sich Platz 1`, tied.map(p => p.id))
-    else if (scores[first.id] - scores[second.id] === 1) add('race', 0.85, '📸', 'Fotofinish',
-      `${name(first.id)} gewinnt mit 1 Punkt Vorsprung`, [first.id, second.id])
+    else if (lead > 0 && lead <= 1) add('race', 0.85, '📸', 'Fotofinish',
+      `${name(first.id)} gewinnt mit ${String(lead).replace('.', ',')} ${lead === 1 ? 'Punkt' : 'Punkten'} Vorsprung`, [first.id, second.id])
     if (wasLast.has(first.id) && scores[first.id] > scores[second.id]) add('race', 1, '🚀', 'Aufholjagd',
       `${name(first.id)} – vom letzten Platz zum Sieg`, [first.id])
     if (changes >= 2) add('race', Math.min(1, changes / 5) * 0.75, '🔄', 'Führungswechsel',

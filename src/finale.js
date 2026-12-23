@@ -5,7 +5,7 @@ const AVATAR = ['#e5383b', '#7a8aa8', '#2f8a5f', '#c88f0e', '#7c5cc4', '#d0607a'
 let startedAt = null
 let scrolled = 0
 
-const points = n => `${n} ${n === 1 ? 'Punkt' : 'Punkte'}`
+export const points = n => `${String(n).replace('.', ',').replace('-', '−')} ${Math.abs(n) === 1 ? 'Punkt' : 'Punkte'}`
 
 // Animated end screen. Animations are offset by the time already elapsed, so re-renders don't restart them.
 export function finaleView(el, state, isHost, actions, avatar = p => p.avatar ? el('span', { class: 'avatar emoji' }, p.avatar) : el('span', { class: 'avatar', style: `--a:${AVATAR[state.players.indexOf(p) % AVATAR.length]}` }, p.name.trim()[0]?.toUpperCase() ?? '?')) {

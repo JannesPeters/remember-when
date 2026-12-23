@@ -1,12 +1,13 @@
 import QRCode from 'qrcode'
-import { AVATARS, createGame, MAX_PHOTOS, MAX_PLAYERS, STORY_OPTIONS, validPhoto, validQuestion } from './game.js'
+import { AVATARS, cleanQuestion, createGame, HARD_BONUS, HARD_PENALTY, INTRO_MS, MAX_PHOTOS, MAX_PLAYERS, modeOf, OWNER_QUESTION,
+  STORY_OPTIONS, TRUE_FALSE, oneQuestion, validMarks, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { DEMO_PHONE, demoGame } from './demo.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
 import '@fontsource-variable/fredoka'
 import '@fontsource-variable/nunito'
 import heroArt from './hero.svg'
-import { finaleView, resetFinale } from './finale.js'
+import { finaleView, points, resetFinale } from './finale.js'
 import './style.css'
 
 const root = document.querySelector('#app')
@@ -29,9 +30,11 @@ let editing = 0
 let joinName = ''
 let joinRoom = ''
 let joinAvatar = null
+let picks = { index: -1, set: [] }
 const face = (avatar, label) => avatar && el('span', { class: 'face', ...(label ? { title: label } : { 'aria-hidden': 'true' }) }, avatar)
 let demo = null
 let animatedReveal
+let introTimer
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag)
@@ -55,7 +58,28 @@ const button = (text, run, options = {}) => el('button', {
 const group = (...children) => el('div', { class: 'actions' }, children)
 const panel = (...children) => el('section', { class: 'panel' }, children)
 const photoCount = n => `${n} ${n === 1 ? 'Foto' : 'Fotos'}`
+const marks = (double, hard, ...lead) => (double || hard || lead.some(Boolean)) && el('div', { class: 'marks' }, lead,
+  double && el('span', { class: 'mark double' }, '2× Punkte'), hard && el('span', { class: 'mark hard' }, '🔥 Extra schwer'))
 const pill = text => el('span', { class: 'pill' }, text)
+const multiChip = () => el('span', { class: 'mark multi' }, '☑ Mehrere Antworten möglich')
+const hardRule = own => own
+  ? `Rät niemand richtig, bekommst du +${HARD_BONUS}. Jede richtige Antwort kostet dich ${HARD_PENALTY} Punkt.`
+  : `Rät niemand richtig, bekommt die fragende Person +${HARD_BONUS}. Jede richtige Antwort kostet sie ${HARD_PENALTY} Punkt.`
+// Time left in the host's intro splash for 2× and extra hard questions; answers open when it reaches 0.
+const introLeft = () => state?.phase === 'question' && state.round?.askedAt
+  ? state.round.askedAt - (Date.now() + clockOffset) : 0
+function introSplash(r, own) {
+  const elapsed = Math.max(0, INTRO_MS - introLeft())
+  return el('div', { class: `intro intro-${r.double ? 'double' : 'hard'}`, role: 'status', style: `--elapsed: -${elapsed}ms` },
+    r.double
+      ? [el('div', { class: 'intro-sparks', 'aria-hidden': 'true' }, Array.from({ length: 18 }, (_, i) =>
+          el('i', { style: `--a: ${i * 20}deg; --d: ${9 + (i * 7) % 5 * 1.5}em` }))),
+        el('strong', {}, '2×', el('span', {}, 'Doppelte'), el('span', {}, 'Punkte')), el('small', {}, 'Diese Frage zählt doppelt.')]
+      : [el('div', { class: 'intro-flames', 'aria-hidden': 'true' }),
+        el('strong', {}, '🔥 Extra', el('span', {}, 'schwer')), el('small', {}, hardRule(own))])
+}
+const banner = (kind, icon, heading, text) => el('div', { class: `banner banner-${kind}` },
+  el('span', { class: 'banner-icon', 'aria-hidden': 'true' }, icon), el('div', {}, el('strong', {}, heading), text && el('small', {}, text)))
 const label = (name, input) => el('label', { class: 'field' }, el('span', {}, name), input)
 const lead = (eyebrow, heading, text) => el('div', { class: 'lead' },
   el('p', { class: 'eyebrow' }, eyebrow), title('h1', heading), text && note(text))
@@ -277,7 +301,25 @@ function joinForm() {
 }
 
 function blankQuestion() {
-  return { text: '', options: ['', '', ''], correct: 0 }
+  return { mode: 'single', text: '', options: ['', '', ''], correct: 0, hard: false }
+}
+
+// Editor drafts keep every field so switching modes back and forth doesn't lose typed answers.
+const draftPhoto = photo => ({ ...structuredClone(oneQuestion(photo)), double: !!photo.double, questions: oneQuestion(photo).questions.map(q => ({
+  ...blankQuestion(), ...structuredClone(q), mode: modeOf(q), hard: !!q.hard, options: q.options ? [...q.options] : ['', '', ''],
+})) })
+
+const MODE_LABELS = { single: 'Einzelwahl', multi: 'Mehrfachauswahl', truefalse: 'Wahr / Falsch', owner: 'Wer hat’s fotografiert?' }
+
+function setMode(q, mode) {
+  if (mode === 'multi') q.correct = Array.isArray(q.correct) ? q.correct : [Math.min(q.correct, 2)]
+  else {
+    const first = Array.isArray(q.correct) ? q.correct[0] ?? 0 : q.correct
+    q.correct = mode === 'truefalse' ? Math.min(first, 1) : first
+  }
+  if (mode === 'owner' && !q.text.trim()) q.text = OWNER_QUESTION
+  if (q.mode === 'owner' && q.text === OWNER_QUESTION) q.text = ''
+  q.mode = mode
 }
 
 async function addFiles(event) {
@@ -288,7 +330,7 @@ async function addFiles(event) {
     const next = []
     for (const file of files) {
       try {
-        next.push({ id: crypto.randomUUID(), image: await compress(file), questions: [blankQuestion()] })
+        next.push({ id: crypto.randomUUID(), image: await compress(file), double: false, questions: [blankQuestion()] })
       } catch (error) {
         failures++
         console.error(error)
@@ -311,7 +353,7 @@ function saveAlbum(photos) {
 }
 
 function prep() {
-  return [lead('Vorbereiten', 'Dein Fotoalbum', 'Schreibe pro Foto ein bis drei Fragen mit je drei Antworten. Deine Familie sieht die Fotos erst im Spiel.'),
+  return [lead('Vorbereiten', 'Dein Fotoalbum', 'Schreibe zu jedem Foto eine Frage. Deine Familie sieht die Fotos erst im Spiel.'),
     panel(title('h2', `${album.photos.length} vorbereitete Fotos`),
       note(album.photos.length ? 'Wenn du beitrittst, wird das Album direkt an die Spielleitung übertragen.'
         : 'Noch keine Fotos. Du kannst auch ohne eigene Fotos mitspielen.'),
@@ -321,49 +363,103 @@ function prep() {
     el('div', { class: 'album-grid' }, album.photos.map((photo, i) =>
       el('article', { class: 'panel thumbnail' },
         el('img', { src: photo.image, alt: `Albumfoto ${i + 1}`, loading: 'lazy' }),
-        title('h3', `Foto ${i + 1}`),
-        group(button('Bearbeiten', () => { drafts = [structuredClone(photo)]; editing = 0; go('edit') }, { secondary: true }),
+        title('h3', `Foto ${i + 1}`), marks(photo.double, photo.questions.some(q => q.hard)),
+        group(button('Bearbeiten', () => { drafts = [draftPhoto(photo)]; editing = 0; go('edit') }, { secondary: true }),
           button('Entfernen', () => run(() => saveAlbum(album.photos.filter(p => p.id !== photo.id)),
             'Foto konnte nicht entfernt werden.'), { secondary: true, disabled: busy })))))]
+}
+
+function questionFields(photo, q) {
+  const mode = q.mode
+  const answers = mode === 'single' || mode === 'multi'
+    ? q.options.map((option, i) => el('div', { class: 'option-row' },
+      label(`Antwort ${String.fromCharCode(65 + i)}`, el('input', { required: true, maxlength: 160, value: option,
+        oninput: event => { q.options[i] = event.target.value } })),
+      el('label', { class: 'radio' }, el('input', { type: mode === 'multi' ? 'checkbox' : 'radio', name: 'correct',
+        checked: mode === 'multi' ? q.correct.includes(i) : q.correct === i,
+        onchange: event => {
+          if (mode === 'single') q.correct = i
+          else q.correct = event.target.checked ? [...q.correct, i].sort() : q.correct.filter(c => c !== i)
+        } }), 'Richtig')))
+    : mode === 'truefalse'
+      ? el('div', { class: 'choice-chips', role: 'radiogroup', 'aria-label': 'Richtige Antwort' }, el('span', {}, 'Richtig ist'),
+        TRUE_FALSE.map((text, i) => el('button', { type: 'button', class: q.correct === i ? 'chip active' : 'chip', role: 'radio',
+          'aria-checked': String(q.correct === i), 'data-focus': `tf-${i}`, onclick: () => { q.correct = i; render() } }, text)))
+      : note('Alle Mitspielenden stehen automatisch zur Wahl. Richtig bist du – du setzt bei dieser Frage aus.')
+  return panel(el('h2', {}, 'Frage', photo.double && el('span', { class: 'mark double' }, '2×'),
+      q.hard && el('span', { class: 'mark hard' }, '🔥 Extra schwer')),
+    el('div', { class: 'mode-chips', role: 'radiogroup', 'aria-label': 'Fragetyp' }, Object.entries(MODE_LABELS).map(([value, text]) =>
+      el('button', { type: 'button', class: mode === value ? 'chip active' : 'chip', role: 'radio', 'aria-checked': String(mode === value),
+        'data-focus': `mode-${value}`, onclick: () => { setMode(q, value); render() } }, text))),
+    label('Deine Frage', el('input', { required: true, maxlength: 160, value: q.text,
+      placeholder: mode === 'truefalse' ? 'z. B. „Auf diesem Foto regnet es.“' : null,
+      oninput: event => { q.text = event.target.value } })),
+    mode === 'multi' && note('Markiere alle richtigen Antworten. Wer nur einen Teil ohne Fehler erwischt, bekommt einen halben Punkt.'),
+    answers)
+}
+
+// One bonus per photo: 2× doubles its question, extra hard turns it into the album's extra hard question.
+function bonusPicker(photo) {
+  const others = album.photos.filter(p => p.id !== photo.id)
+  const bonus = photo.double ? 'double' : photo.questions.some(q => q.hard) ? 'hard' : 'none'
+  const choose = value => {
+    photo.double = value === 'double'
+    photo.questions.forEach(q => { q.hard = value === 'hard' })
+    render()
+  }
+  // Each bonus belongs to one photo per album; another photo has to go back to Normal before it can move.
+  const taken = { double: others.some(p => p.double), hard: others.some(p => p.questions.some(q => q.hard)) }
+  const takenNames = [taken.double && '2×', taken.hard && 'Extra schwer'].filter(Boolean)
+  const takenHint = takenNames.length > 0 && `${takenNames.join(' und ')} ${takenNames.length > 1 ? 'sind' : 'ist'} schon bei einem anderen Foto vergeben. Stell es dort auf Normal, um es hier zu nutzen.`
+  const hint = bonus === 'double' ? 'Die Frage zu diesem Foto zählt doppelt. Ein Foto pro Album.'
+    : bonus === 'hard' ? `Liegt niemand richtig: +${HARD_BONUS} für dich. Pro richtiger Antwort −${HARD_PENALTY}. Ein Foto pro Album.`
+      : 'Kein Bonus.'
+  return el('div', { class: 'bonus' }, el('span', { class: 'bonus-label', id: 'bonus-label' }, 'Bonus für dieses Foto'),
+    el('div', { class: 'segmented', role: 'radiogroup', 'aria-labelledby': 'bonus-label' },
+      [['none', 'Normal'], ['double', '2× Punkte'], ['hard', '🔥 Extra schwer']].map(([value, text]) =>
+        el('button', { type: 'button', class: `segment segment-${value}${bonus === value ? ' active' : ''}`, role: 'radio',
+          'aria-checked': String(bonus === value), 'data-focus': `bonus-${value}`, disabled: !!taken[value] && bonus !== value,
+          'aria-describedby': taken[value] ? 'bonus-taken' : null, onclick: () => choose(value) },
+          text, taken[value] && bonus !== value && el('small', {}, 'Schon vergeben')))),
+    el('small', {}, hint),
+    takenHint && el('small', { class: 'bonus-taken', id: 'bonus-taken' }, takenHint))
 }
 
 function editor() {
   const photo = drafts[editing]
   if (!photo) return prep()
-  return [lead('Fotoalbum', 'Fragen zum Foto', drafts.length > 1 ? `Foto ${editing + 1} von ${drafts.length}` :
-    'Markiere für jede Frage genau eine richtige Antwort.'),
-    el('img', { class: 'edit-photo', src: photo.image, alt: 'Ausgewähltes Albumfoto' }),
+  const frame = photo.double ? ' frame-double' : photo.questions.some(q => q.hard) ? ' frame-hard' : ''
+  return [lead('Fotoalbum', 'Frage zum Foto', drafts.length > 1 ? `Foto ${editing + 1} von ${drafts.length}` :
+    'Wähle einen Fragetyp und markiere die richtige Antwort.'),
+    el('img', { class: `edit-photo${frame}`, src: photo.image, alt: 'Ausgewähltes Albumfoto' }),
+    bonusPicker(photo),
     el('form', { class: 'form', inert: busy, onsubmit: event => {
       event.preventDefault()
-      if (!photo.questions.every(validQuestion) || !validPhoto(photo)) {
-        message = 'Gib für jede Frage drei unterschiedliche Antworten und eine richtige Antwort an.'
+      const questions = photo.questions.map(q => ({ ...q, text: q.text.trim() ? q.text : '' }))
+      if (!questions.every(q => q.text && validQuestion(cleanQuestion(q)))) {
+        message = 'Die Frage braucht einen Text, bei Einzel- und Mehrfachauswahl drei unterschiedliche Antworten und mindestens eine richtige.'
+        return render()
+      }
+      const saved = { id: photo.id, image: photo.image, questions: questions.map(cleanQuestion), ...(photo.double ? { double: true } : {}) }
+      if (!validPhoto(saved)) {
+        message = 'Ein Foto kann nicht gleichzeitig 2× und „Extra schwer“ sein.'
+        return render()
+      }
+      const photos = album.photos.map(p => p.id === saved.id ? saved : p)
+      if (!photos.some(p => p.id === saved.id)) photos.push(saved)
+      if (!validMarks(photos)) {
+        message = '2× und „Extra schwer“ gibt es nur einmal pro Album. Stell das andere Foto zuerst auf Normal.'
         return render()
       }
       void run(async () => {
-        const index = album.photos.findIndex(item => item.id === photo.id)
-        const photos = [...album.photos]
-        if (index === -1) photos.push(photo)
-        else photos[index] = photo
         await saveAlbum(photos)
         if (++editing >= drafts.length) go('prep')
         else window.scrollTo(0, 0)
       }, 'Foto und Fragen konnten nicht gespeichert werden.')
     } },
-    photo.questions.map((q, index) => panel(title('h2', `Frage ${index + 1}`),
-      label('Deine Frage', el('input', { required: true, maxlength: 160, value: q.text,
-        oninput: event => { q.text = event.target.value } })),
-      ...q.options.map((option, i) => el('div', { class: 'option-row' },
-        label(`Antwort ${String.fromCharCode(65 + i)}`, el('input', { required: true, maxlength: 160, value: option,
-          oninput: event => { q.options[i] = event.target.value } })),
-        el('label', { class: 'radio' }, el('input', { type: 'radio', name: `correct-${index}`, checked: q.correct === i,
-          onchange: () => { q.correct = i } }), 'Richtig'))),
-      index > 0 && button('Frage entfernen', () => { photo.questions.splice(index, 1); render() }, { secondary: true }))),
+    questionFields(photo, photo.questions[0]),
     group(el('button', { class: 'primary', disabled: busy },
       editing + 1 < drafts.length ? 'Speichern und nächstes Foto' : 'Foto speichern'),
-    photo.questions.length < 3 && button('Frage hinzufügen', () => {
-      photo.questions.push(blankQuestion())
-      render()
-    }, { secondary: true }),
     button('Zurück zum Album', () => go('prep'), { secondary: true })))]
 }
 
@@ -371,7 +467,7 @@ function scoreTable(players) {
   const sorted = [...players].sort((a, b) => b.score - a.score)
   return el('ol', { class: 'scores' }, sorted.map(p => el('li', {},
     el('span', { class: 'rank' }, String(sorted.findIndex(x => x.score === p.score) + 1)),
-    el('strong', {}, face(p.avatar), p.name), el('span', { class: 'points' }, `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}`))))
+    el('strong', {}, face(p.avatar), p.name), el('span', { class: 'points' }, points(p.score)))))
 }
 
 const answerLetter = index => String.fromCharCode(65 + index)
@@ -379,39 +475,50 @@ const answerSeconds = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1,
 
 const formatAnswerTime = ms => ms === null ? null : `${answerSeconds.format(ms / 1000)} s`
 
-function tvLeaderboard(players, results, correct, ownerId) {
+const score = n => String(n).replace('.', ',').replace('-', '−')
+const signed = n => `${n > 0 ? '+' : ''}${score(n)}`
+const letters = choice => (Array.isArray(choice) ? choice : [choice]).map(answerLetter).join('+')
+
+function tvLeaderboard(players, r, note) {
+  const { results, ownerId } = r
   const byPlayer = new Map(results.map(result => [result.playerId, result]))
-  const gained = new Set(results.filter(result => result.choice === correct).map(result => result.playerId))
-  const before = player => player.score - Number(gained.has(player.id))
+  const full = r.double ? 2 : 1
+  // Rounds revealed before question modes have no logged points: one per exact answer.
+  const earned = id => id === ownerId ? r.ownerPoints ?? 0
+    : r.points?.[id] ?? Number(byPlayer.get(id)?.choice === r.correct)
+  const before = player => player.score - earned(player.id)
   const previous = [...players].sort((a, b) => before(b) - before(a))
   const current = [...players].sort((a, b) => b.score - a.score)
   const describe = p => {
     const answer = byPlayer.get(p.id)
-    const outcome = answer ? answer.choice === correct ? 'right' : 'wrong' : 'none'
-    const status = outcome === 'right' ? '✓ Richtig' : outcome === 'wrong' ? '✗ Falsch'
-      : p.id === ownerId ? 'Setzt aus' : 'Keine Antwort'
-    return { answer, outcome, status, points: `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}` }
+    const got = earned(p.id)
+    const outcome = answer ? got >= full ? 'right' : got > 0 ? 'partial' : 'wrong' : 'none'
+    const status = outcome === 'right' ? '✓ Richtig' : outcome === 'partial' ? '◐ Teilweise' : outcome === 'wrong' ? '✗ Falsch'
+      : p.id === ownerId ? got ? 'Setzt aus · 🔥' : 'Setzt aus' : 'Keine Antwort'
+    return { answer, outcome, status, got, total: points(p.score) }
   }
+  const icon = { right: '✓', partial: '◐', wrong: '✗' }
   // Lower ranks collapse into this compact row when full rows would get too small to read (see fitLeaderboard).
   const more = el('li', { class: 'tv-board-more', hidden: true }, el('span', { class: 'tv-more-count' }),
     current.map(p => {
-      const { outcome, status, points } = describe(p)
-      return el('span', { class: `tv-more-player tv-more-${outcome}`, title: p.name, 'aria-label': `${p.name}: ${points}, ${status}` },
-        face(p.avatar), String(p.score), outcome !== 'none' && el('small', { 'aria-hidden': 'true' }, outcome === 'right' ? '✓' : '✗'))
+      const { outcome, status, total } = describe(p)
+      return el('span', { class: `tv-more-player tv-more-${outcome}`, title: p.name, 'aria-label': `${p.name}: ${total}, ${status}` },
+        face(p.avatar), score(p.score), outcome !== 'none' && el('small', { 'aria-hidden': 'true' }, icon[outcome]))
     }))
-  return el('div', { class: 'tv-board' }, title('h2', 'Punktestand'),
+  return el('div', { class: 'tv-board' }, el('div', { class: 'tv-board-head' }, title('h2', 'Punktestand'), note),
     el('ol', { class: 'tv-list', style: `--rows: ${Math.max(1, players.length)}` }, current.map(p => {
       const oldRank = previous.findIndex(other => before(other) === before(p)) + 1
       const rank = current.findIndex(other => other.score === p.score) + 1
-      const { answer, outcome, status, points } = describe(p)
+      const { answer, outcome, status, got, total } = describe(p)
       return el('li', { class: `tv-${outcome}`, 'data-previous-index': String(previous.indexOf(p)),
         'data-previous-rank': String(oldRank) },
         el('span', { class: 'tv-rank' }, String(rank)),
         el('strong', { title: p.name }, face(p.avatar), p.name),
         el('small', { class: 'tv-outcome' }, status,
-          answer && ` · ${answerLetter(answer.choice)}`),
-        el('span', { class: 'tv-points' }, el('span', { 'aria-label': points }, String(p.score)),
-          gained.has(p.id) && el('small', { class: 'tv-gain', 'aria-label': '1 Punkt hinzugewonnen' }, '+1')))
+          answer && ` · ${letters(answer.choice)}`),
+        el('span', { class: 'tv-points' }, el('span', { 'aria-label': total }, score(p.score)),
+          got !== 0 && el('small', { class: `tv-gain${got < 0 ? ' tv-loss' : ''}`,
+            'aria-label': `${points(Math.abs(got))} ${got > 0 ? 'hinzugewonnen' : 'verloren'}` }, signed(got))))
     }), more))
 }
 
@@ -437,11 +544,12 @@ function fitLeaderboard() {
 
 // Marks the open-question answer rows in place, so the reveal keeps the exact question layout.
 function markRevealedAnswers(options, players, results, correct) {
+  const has = (value, i) => Array.isArray(value) ? value.includes(i) : value === i
   const playerById = new Map(players.map(p => [p.id, p]))
   const picks = [...results].sort((a, b) => (a.ms ?? Infinity) - (b.ms ?? Infinity))
   for (const [i, row] of [...options.children].entries()) {
-    const chosen = picks.filter(result => result.choice === i && playerById.has(result.playerId))
-    const right = i === correct
+    const chosen = picks.filter(result => has(result.choice, i) && playerById.has(result.playerId))
+    const right = has(correct, i)
     row.classList.add(right ? 'tv-right' : 'tv-wrong')
     const box = row.querySelector('.answer-static')
     box.querySelector('small')?.remove()
@@ -515,21 +623,30 @@ function animateTvLeaderboard() {
   }
 }
 
-function tvRoundView({ phase, round: r, players, index, total }, options, story, controls) {
-  const stage = caption => el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }),
+function tvRoundView({ phase, round: r, players, index, total }, options, story, controls, result) {
+  const ribbon = phase !== 'story' && (r.double ? el('span', { class: 'mark double stage-ribbon' }, '2× Punkte')
+    : r.hard && el('span', { class: 'mark hard stage-ribbon' }, '🔥 Extra schwer'))
+  const stage = caption => el('figure', { class: 'stage' }, el('img', { src: r.image, alt: 'Aktuelles Quizfoto' }), ribbon,
     caption && el('figcaption', {}, face(r.ownerAvatar), caption), phase === 'story' && backButton())
-  const screen = (...children) => [el('div', { class: `tv phase-${phase}${players.length > 8 ? ' tv-dense' : ''}` }, children)]
+  const frame = phase === 'story' ? '' : r.double ? ' tv-double' : r.hard ? ' tv-hard' : ''
+  const screen = (...children) => [el('div', { class: `tv phase-${phase}${players.length > 8 ? ' tv-dense' : ''}${frame}` }, children),
+    phase === 'question' && introLeft() > 0 && introSplash(r, false)]
   if (phase === 'story') return screen(stage(), el('div', { class: 'tv-bar' }, story, controls))
 
-  const heading = el('p', { class: 'eyebrow' }, `Frage ${index + 1} von ${total}`)
+  const heading = el('div', { class: 'tv-heading' }, el('p', { class: 'eyebrow' }, `Frage ${index + 1} von ${total}`),
+    marks(r.double, r.hard, r.mode === 'multi' && phase === 'question' && multiChip()))
   if (phase === 'question') {
     const pending = players.filter(p => p.id !== r.ownerId && online.has(p.id) && !r.answeredBy.includes(p.id)).length
+    // Who already answered (and who sits out) would give away the owner, so this mode only shows the count.
+    const secret = r.mode === 'owner'
     return screen(
-      el('section', { class: 'tv-card tv-question' }, heading, title('h1', r.text), options, el('div', { class: 'tv-roster' },
+      el('section', { class: 'tv-card tv-question' }, heading, title('h1', r.text), options,
+        el('div', { class: 'tv-roster' },
         title('h2', `${r.answered} von ${r.answered + pending} haben geantwortet.`),
-        el('small', { class: 'tv-status-key', 'aria-hidden': 'true' },
+        !secret && el('small', { class: 'tv-status-key', 'aria-hidden': 'true' },
           '✓ Geantwortet · ○ Offen · – Setzt aus · × Nicht verbunden'),
         el('ul', { class: 'tv-list' }, players.map(p => {
+          if (secret) return el('li', {}, el('strong', { title: p.name }, face(p.avatar), p.name))
           const answered = r.answeredBy.includes(p.id)
           const waiting = p.id !== r.ownerId && online.has(p.id) && !answered
           const label = p.id === r.ownerId ? 'Setzt aus' : answered ? 'Geantwortet' : waiting ? 'Offen' : 'Nicht verbunden'
@@ -545,7 +662,7 @@ function tvRoundView({ phase, round: r, players, index, total }, options, story,
   markRevealedAnswers(options, players, r.results, r.correct)
   return screen(
     el('section', { class: 'tv-card tv-question tv-reveal' }, heading, title('h1', r.text), options,
-      tvLeaderboard(players, r.results, r.correct, r.ownerId), controls),
+      tvLeaderboard(players, r, result), controls),
     stage(`Foto von ${r.owner}`))
 }
 
@@ -583,16 +700,40 @@ function roundView(isHost) {
   const { phase, index, round: r } = state
   const revealed = phase !== 'question'
   const selected = r.choice !== undefined
-  const options = el('ol', { class: 'answers' }, r.options.map((text, i) => {
-    const correct = revealed && r.correct === i
+  const multi = r.mode === 'multi'
+  const intro = phase === 'question' && introLeft() > 0
+  const answering = !isHost && !r.own && !revealed && !selected && !intro
+  if (picks.index !== index) picks = { index, set: [] }
+  const has = (value, i) => Array.isArray(value) ? value.includes(i) : value === i
+  const options = el('ol', { class: `answers mode-${r.mode}` }, r.options.map((text, i) => {
+    const correct = revealed && has(r.correct, i)
+    const mine = has(r.choice, i) || (answering && picks.set.includes(i))
     const content = [el('span', { class: 'letter', 'aria-hidden': 'true' }, answerLetter(i)),
-      el('span', {}, text), correct && el('small', {}, 'Richtig'), r.choice === i && el('small', {}, 'Deine Wahl')]
-    return el('li', { class: correct ? 'correct' : r.choice === i ? 'chosen' : null },
-      !isHost && !r.own && !revealed
+      el('span', {}, text), correct && el('small', {}, 'Richtig'),
+      mine && !(multi && !revealed) && el('small', {}, selected ? 'Deine Wahl' : 'Ausgewählt'),
+      multi && !revealed && el('span', { class: 'tick', 'aria-hidden': 'true' }, mine ? '✓' : '')]
+    return el('li', { class: correct ? 'correct' : mine ? 'chosen' : null },
+      !isHost && !r.own && !revealed && !intro
         ? el('button', { type: 'button', disabled: selected || Boolean(status), 'data-focus': `answer-${i}`,
-          onclick: () => connection.answer(index, i) }, content)
+          ...(multi ? { 'aria-pressed': String(mine) } : {}),
+          onclick: () => {
+            if (!multi) return connection.answer(index, i)
+            picks.set = picks.set.includes(i) ? picks.set.filter(x => x !== i) : [...picks.set, i]
+            render()
+          } }, content)
         : el('div', { class: 'answer-static' }, content))
   }))
+  const submit = multi && answering && button('Antwort senden', () => connection.answer(index, [...picks.set]),
+    { disabled: !picks.set.length || Boolean(status) })
+  const hardResult = revealed && r.hard && r.ownerPoints !== undefined && (r.ownerPoints > 0
+    ? `🔥 Niemand lag richtig – ${r.owner} bekommt +${points(r.ownerPoints)}.`
+    : r.ownerPoints < 0 ? `🔥 ${r.right} ${r.right === 1 ? 'lag' : 'lagen'} richtig – ${r.owner} verliert ${points(-r.ownerPoints)}.`
+      : '🔥 Niemand hat geantwortet.')
+  const full = r.double ? 2 : 1
+  const myResult = revealed && !isHost && !r.own && r.gained !== undefined && (r.choice === undefined ? 'Keine Antwort – 0 Punkte'
+    : `${r.gained ? `+${points(r.gained)}` : '0 Punkte'}${r.gained && r.gained < full ? ' – teilweise richtig' : ''}${r.gained && r.double ? ' (2×)' : ''}`)
+  const result = phase === 'reveal' && (myResult || hardResult) && el('div', { class: 'round-result' },
+    myResult && el('strong', {}, myResult), hardResult && el('span', {}, hardResult))
   const remaining = state.timer && Math.max(0, state.timer.deadline === null
     ? state.timer.remaining : state.timer.deadline - (Date.now() + clockOffset))
   const controls = !isHost ? null : phase === 'question'
@@ -608,15 +749,21 @@ function roundView(isHost) {
   const story = phase === 'story' && el('div', { class: 'story' }, title('h2', [face(r.ownerAvatar), `${r.owner} erzählt`]),
     el('p', { class: 'timer', 'data-timer': true, role: 'timer' }, formatTimer(remaining)),
     note(state.timer.deadline === null ? 'Pausiert' : 'Die Bühne gehört der Geschichte.'))
-  if (isHost) return tvRoundView(state, options, story, controls)
-  return [el('div', { class: `round phase-${phase}` },
-    panel(lead(`Frage ${state.index + 1} von ${state.total}`, r.text),
+  if (isHost) return tvRoundView(state, options, story, controls, result)
+  const banners = !revealed && (r.double || r.hard || multi) && el('div', { class: 'banners' },
+    r.double && banner('double', '2×', 'Doppelte Punkte', 'Diese Frage zählt doppelt.'),
+    r.hard && banner('hard', '🔥', 'Extra schwer', hardRule(r.own)),
+    multi && banner('multi', '☑', ['Mehrere', el('span', { class: 'banner-long' }, ' Antworten'), ' möglich'],
+      answering && 'Tippe alle richtigen an, dann „Antwort senden“.'))
+  const card = panel(banners, lead(`Frage ${state.index + 1} von ${state.total}`, r.text),
       story,
-      !isHost && revealed && phase !== 'story' && pill(`Foto von ${r.ownerAvatar ? `${r.ownerAvatar} ` : ''}${r.owner}`),
-      !isHost && r.own && !revealed && note('Das ist dein Foto. Du setzt bei dieser Frage aus.'),
-      options,
-      phase === 'question' && note(`${r.answered} von ${r.eligible} haben geantwortet.`),
-      controls)),
+      revealed && marks(r.double, r.hard, phase !== 'story' && pill(`Foto von ${r.ownerAvatar ? `${r.ownerAvatar} ` : ''}${r.owner}`)),
+      r.own && !revealed && note('Das ist dein Foto. Du setzt bei dieser Frage aus.'),
+      options, submit, result,
+      phase === 'question' && note(`${r.answered} von ${r.eligible} haben geantwortet.`))
+  if (phase !== 'story' && (r.double || r.hard)) card.classList.add(r.double ? 'frame-double' : 'frame-hard')
+  return [el('div', { class: `round phase-${phase}` }, card),
+    intro && introSplash(r, r.own),
     revealed && el('section', { class: 'panel score-panel' }, title('h2', 'Punktestand'), scoreTable(state.players))]
 }
 
@@ -674,6 +821,9 @@ function render() {
   fitRevealPicks()
   fitLeaderboard()
   animateTvLeaderboard()
+  clearTimeout(introTimer)
+  const intro = introLeft()
+  if (intro > 0) introTimer = setTimeout(render, intro + 20)
   if (focus) [...root.querySelectorAll('[data-focus]')].find(node => node.dataset.focus === focus)?.focus({ preventScroll: true })
 }
 
@@ -691,7 +841,7 @@ addEventListener('resize', () => { fitRevealPicks(); fitLeaderboard() })
 async function init() {
   try {
     const [storedAlbum, storedIdentity, active] = await Promise.all([load('album'), load('identities'), load('active')])
-    album = storedAlbum ?? album
+    album = storedAlbum ? { ...storedAlbum, photos: storedAlbum.photos.map(oneQuestion) } : album
     identity = storedIdentity ?? identity
     const legacy = normalizeRoom(new URL(location.href).searchParams.get('raum') ?? '')
     const start = legacy ? `#/join/${legacy}` : location.hash && location.hash !== '#/' ? location.hash

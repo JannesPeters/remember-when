@@ -100,7 +100,7 @@ export function hostGame(initial, onState, onStatus) {
         return
       }
       if (msg.type !== 'photo' || upload.photos.length >= upload.count) return
-      const photo = { id: msg.id, questions: msg.questions, image: upload.image }
+      const photo = { id: msg.id, questions: msg.questions, image: upload.image, ...(msg.double === true ? { double: true } : {}) }
       if (!validPhoto(photo) || upload.photos.some(p => p.id === photo.id)) {
         client.upload = null
         return reply('upload-error', { text: 'Ein Foto oder eine Frage ist ungültig.' })

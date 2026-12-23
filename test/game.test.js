@@ -1,27 +1,27 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { finishDemoGame } from '../src/demo.js'
-import { createGame, everyoneAnswered, snapshot, STORY_MS, transition } from '../src/game.js'
+import { answerPoints, cleanQuestion, createGame, everyoneAnswered, INTRO_MS, oneQuestion, scoreRound, snapshot, STORY_MS, transition, validPhoto, validQuestion } from '../src/game.js'
 
 const question = { text: 'Wo war das?', options: ['Am Meer', 'Im Wald', 'Zu Hause'], correct: 0 }
-const photos = (double = false) => Array.from({ length: 10 }, (_, i) => ({
-  id: `foto-${i}`, image: 'data:image/jpeg;base64,YQ==', questions: double ? [question, question] : [question],
+const photos = () => Array.from({ length: 10 }, (_, i) => ({
+  id: `foto-${i}`, image: 'data:image/jpeg;base64,YQ==', questions: [question],
 }))
 const send = (state, type, data, time = 1000) => transition(state, { type, ...data }, time, () => .9999)
 
-function lobby(double = false) {
+function lobby() {
   let game = createGame('ABCDEFGH')
   for (const id of ['a', 'b', 'c']) game = send(game, 'join', { id, name: id.toUpperCase() })
-  game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: photos(double) })
+  game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: photos() })
   return send(game, 'deck', { id: 'b', deckId: 'b1', photos: photos() })
 }
 
 test('demo fast-forward fills all answers and records one varied story per photo', () => {
   const samples = [0.2, 0.8, 0.1, 0.5, 0.9, 0.3, 0.7]
   let i = 0
-  const game = finishDemoGame(lobby(true), 1000, () => samples[i++ % samples.length])
+  const game = finishDemoGame(lobby(), 1000, () => samples[i++ % samples.length])
   assert.equal(game.phase, 'final')
-  assert.equal(game.log.length, 30)
+  assert.equal(game.log.length, 20)
   assert.equal(game.stories.length, 20)
   const answerTimes = []
   for (const { owner, answers, times, correct } of game.log) {
@@ -111,11 +111,9 @@ test('only the host reveal exposes accepted choices and elapsed host time', () =
   assert.deepEqual(snapshot(send(state, 'reveal')).round.results, [{ playerId: 'c', choice: 0, ms: 700 }])
 })
 
-test('multiple questions stay with their photo; paused timer and points survive serialization', () => {
-  let state = send(lobby(true), 'start')
+test('paused timer and points survive serialization', () => {
+  let state = send(lobby(), 'start')
   state = send(send(state, 'answer', { id: 'b', index: 0, choice: 0 }), 'reveal')
-  assert.equal(send(state, 'story'), state)
-  state = send(send(state, 'next'), 'reveal')
   state = send(state, 'story')
   state = send(state, 'pause', {}, 5_000)
   state = JSON.parse(JSON.stringify(state))
@@ -176,4 +174,141 @@ test('a room holds at most twelve players', () => {
   for (let i = 0; i < 13; i++) game = send(game, 'join', { id: `p${i}`, name: `P${i}` })
   assert.equal(game.players.length, 12)
   assert.equal(game.players.some(p => p.id === 'p12'), false)
+})
+
+const image = 'data:image/jpeg;base64,YQ=='
+const options = ['Rot', 'Grün', 'Blau']
+
+test('every question mode validates its own answer key; old questions default to single choice', () => {
+  assert.equal(validQuestion(question), true)
+  assert.equal(validQuestion({ ...question, mode: 'single', correct: [0] }), false)
+  assert.equal(validQuestion({ mode: 'multi', text: 'Welche Farben?', options, correct: [0, 2] }), true)
+  assert.equal(validQuestion({ mode: 'multi', text: 'Welche Farben?', options, correct: [] }), false)
+  assert.equal(validQuestion({ mode: 'multi', text: 'Welche Farben?', options, correct: [1, 1] }), false)
+  assert.equal(validQuestion({ mode: 'truefalse', text: 'Es hat geregnet.', correct: 1 }), true)
+  assert.equal(validQuestion({ mode: 'truefalse', text: 'Es hat geregnet.', correct: 2 }), false)
+  assert.equal(validQuestion({ mode: 'owner', text: 'Wer hat dieses Foto gemacht?' }), true)
+  assert.equal(validQuestion({ mode: 'quiz', text: 'Was?' }), false)
+  assert.equal(validQuestion({ ...question, hard: 'ja' }), false)
+  assert.deepEqual(cleanQuestion({ mode: 'truefalse', text: ' Wahr? ', options: ['', '', ''], correct: 0, hard: false }),
+    { mode: 'truefalse', text: 'Wahr?', correct: 0 })
+  assert.deepEqual(cleanQuestion({ mode: 'multi', text: 'Q', options: [' a', 'b', 'c'], correct: [2, 0] }).correct, [0, 2])
+})
+
+test('multiple choice gives full, half or no credit', () => {
+  assert.equal(answerPoints('multi', [0, 2], [2, 0]), 1)
+  assert.equal(answerPoints('multi', [0, 2], [0]), 0.5)
+  assert.equal(answerPoints('multi', [0, 2], [0, 1]), 0)
+  assert.equal(answerPoints('multi', [0, 2], [0, 1, 2]), 0)
+  assert.equal(answerPoints('multi', [1], [1]), 1)
+  assert.equal(answerPoints('single', 1, 1), 1)
+  assert.equal(answerPoints('single', 1, 2), 0)
+  assert.equal(answerPoints('single', 1, undefined), 0)
+})
+
+test('2× doubles answer points including partial credit; extra hard rewards or costs the owner', () => {
+  const answers = { b: [0, 2], c: [0], d: [1] }
+  assert.deepEqual(scoreRound({ mode: 'multi', correct: [0, 2], answers, double: true }),
+    { points: { b: 2, c: 1, d: 0 }, owner: 0, right: 1 })
+  assert.equal(scoreRound({ mode: 'single', correct: 0, answers: { b: 1, c: 2 }, hard: true }).owner, 2)
+  assert.equal(scoreRound({ mode: 'single', correct: 0, answers: { b: 0, c: 0, d: 1 }, hard: true }).owner, -2)
+  assert.equal(scoreRound({ mode: 'multi', correct: [0, 2], answers: { b: [0] }, hard: true }).owner, 2)
+  assert.equal(scoreRound({ mode: 'single', correct: 0, answers: {}, hard: true }).owner, 0)
+})
+
+test('the host rejects a photo or album that combines or repeats 2× and extra hard', () => {
+  const hard = { ...question, hard: true }
+  const photo = (id, extra = {}) => ({ id, image, questions: [question], ...extra })
+  assert.equal(validPhoto(photo('x', { double: true, questions: [hard] })), false)
+  assert.equal(validPhoto(photo('x', { double: 'yes' })), false)
+  let game = createGame('ABCDEFGH')
+  for (const id of ['a', 'b']) game = send(game, 'join', { id, name: id })
+  const deck = photos => send(game, 'deck', { id: 'a', deckId: 'a1', photos })
+  assert.equal(deck([photo('x', { double: true, questions: [hard] })]), game)
+  assert.equal(deck([photo('x', { double: true }), photo('y', { double: true })]), game)
+  assert.equal(deck([photo('x', { questions: [hard] }), photo('y', { questions: [hard] })]), game)
+  assert.notEqual(deck([photo('x', { double: true }), photo('y', { questions: [hard] })]), game)
+})
+
+test('older albums with several questions per photo keep one: the extra hard one, otherwise the first', () => {
+  const second = { ...question, text: 'Zweite Frage' }
+  const hard = { ...second, hard: true }
+  assert.deepEqual(oneQuestion({ id: 'x', image, questions: [question, second] }).questions, [question])
+  assert.deepEqual(oneQuestion({ id: 'x', image, questions: [question, hard] }).questions, [hard])
+  let game = createGame('ABCDEFGH')
+  for (const id of ['a', 'b']) game = send(game, 'join', { id, name: id })
+  game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: [{ id: 'x', image, questions: [question, hard, second] }] })
+  assert.deepEqual(game.players[0].photos[0].questions, [hard])
+  assert.equal(send(game, 'start').rounds.length, 1)
+})
+
+function play(questions, extra = {}) {
+  let game = createGame('ABCDEFGH')
+  for (const id of ['a', 'b', 'c', 'd']) game = send(game, 'join', { id, name: id.toUpperCase(), avatar: '🦊' })
+  game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: [{ id: 'p', image, questions, ...extra }] })
+  return send(game, 'start')
+}
+
+test('who took this photo lists every player and the owner is the right answer', () => {
+  let game = play([{ mode: 'owner', text: 'Wer hat dieses Foto gemacht?', hard: true }])
+  const phone = snapshot(game, 'b').round
+  assert.deepEqual(phone.options, ['🦊 A', '🦊 B', '🦊 C', '🦊 D'])
+  assert.equal(phone.mode, 'owner')
+  assert.equal(phone.correct, undefined)
+  assert.equal(snapshot(game, 'a').round.own, true)
+  assert.equal(send(game, 'answer', { id: 'b', index: 0, choice: 4 }), game)
+  game = send(game, 'answer', { id: 'b', index: 0, choice: 0 })
+  game = send(game, 'answer', { id: 'c', index: 0, choice: 3 })
+  game = send(game, 'reveal')
+  assert.deepEqual(game.players.map(p => p.score), [-1, 1, 0, 0])
+  assert.equal(snapshot(game, 'b').round.correct, 0)
+  assert.equal(snapshot(game, 'b').round.gained, 1)
+  assert.equal(snapshot(game, 'a').round.ownerPoints, -1)
+  assert.equal(game.log[0].answers.b, game.log[0].correct)
+})
+
+test('multiple choice answers are sets, scored with 2× and logged as comparable keys', () => {
+  let game = play([{ mode: 'multi', text: 'Welche Farben?', options, correct: [0, 2] }], { double: true })
+  assert.equal(snapshot(game).round.double, true)
+  for (const choice of [1, [], [0, 0], [0, 3]]) assert.equal(send(game, 'answer', { id: 'b', index: 0, choice }), game)
+  game = send(game, 'answer', { id: 'b', index: 0, choice: [2, 0] })
+  game = send(game, 'answer', { id: 'c', index: 0, choice: [2] })
+  game = send(game, 'answer', { id: 'd', index: 0, choice: [1, 2] })
+  assert.deepEqual(snapshot(game, 'b').round.choice, [0, 2])
+  game = send(game, 'reveal')
+  assert.deepEqual(game.players.map(p => p.score), [0, 2, 1, 0])
+  assert.deepEqual(game.log[0].answers, { b: '0,2', c: '2', d: '1,2' })
+  assert.equal(game.log[0].correct, '0,2')
+  assert.deepEqual(snapshot(game).round.points, { b: 2, c: 1, d: 0 })
+  assert.equal(snapshot(game).round.right, 1)
+})
+
+test('true/false uses fixed options and extra hard pays the owner when nobody is right', () => {
+  let game = play([{ mode: 'truefalse', text: 'Es hat geregnet.', correct: 0, hard: true }])
+  assert.deepEqual(snapshot(game, 'b').round.options, ['Wahr', 'Falsch'])
+  assert.equal(send(game, 'answer', { id: 'b', index: 0, choice: 2 }), game)
+  game = send(send(game, 'answer', { id: 'b', index: 0, choice: 1 }), 'reveal')
+  assert.deepEqual(game.players.map(p => p.score), [2, 0, 0, 0])
+})
+
+test('2× and extra hard questions open after a short intro that never counts as answer time', () => {
+  const plain = play([question])
+  assert.equal(plain.askedAt, 1000)
+  assert.equal(snapshot(plain, 'b').round.askedAt, 1000)
+  for (const marks of [[[question], { double: true }], [[{ ...question, hard: true }]]]) {
+    let game = play(...marks)
+    assert.equal(game.askedAt, 1000 + INTRO_MS)
+    assert.equal(snapshot(game, 'b').round.askedAt, 1000 + INTRO_MS)
+    game = send(game, 'answer', { id: 'b', index: 0, choice: 0 }, 1200)
+    game = send(game, 'answer', { id: 'c', index: 0, choice: 0 }, 1000 + INTRO_MS + 700)
+    assert.deepEqual(game.times, { b: 0, c: 700 })
+    assert.equal(snapshot(send(game, 'reveal'), 'b').round.askedAt, undefined)
+  }
+  let game = createGame('ABCDEFGH')
+  for (const id of ['a', 'b']) game = send(game, 'join', { id, name: id })
+  game = send(game, 'deck', { id: 'a', deckId: 'a1', photos: [{ id: 'p', image, questions: [question] }, { id: 'q', image, questions: [{ ...question, hard: true }] }] })
+  game = send(game, 'start')
+  assert.equal(game.askedAt, 1000)
+  game = send(send(send(game, 'reveal'), 'story'), 'next', {}, 5000)
+  assert.equal(game.askedAt, 5000 + INTRO_MS)
 })
