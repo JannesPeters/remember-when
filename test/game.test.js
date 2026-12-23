@@ -170,3 +170,10 @@ test('players keep a valid avatar and fall back for unknown ones', () => {
   game = send(game, 'join', { id: 'b', name: 'Ben', avatar: '<img>' })
   assert.deepEqual(snapshot(game).players.map(p => p.avatar), ['🦄', '🐻'])
 })
+
+test('a room holds at most twelve players', () => {
+  let game = createGame('ABCDEFGH')
+  for (let i = 0; i < 13; i++) game = send(game, 'join', { id: `p${i}`, name: `P${i}` })
+  assert.equal(game.players.length, 12)
+  assert.equal(game.players.some(p => p.id === 'p12'), false)
+})

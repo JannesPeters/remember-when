@@ -26,6 +26,7 @@ async function fitsTv(tab) {
     const clipped = await tab.locator('.tv').evaluate(tv => {
       const bounds = tv.getBoundingClientRect()
       return [...tv.querySelectorAll('h1, h2, .stage, li, button, .timer')].find(el => {
+        if (!el.getClientRects().length) return false
         const rect = el.getBoundingClientRect()
         return rect.bottom > Math.min(bounds.bottom, innerHeight) + 1 || rect.right > bounds.right + 1 ||
           rect.top < bounds.top - 1 || rect.left < bounds.left - 1
@@ -110,6 +111,7 @@ try {
   await join(guest, code, 'Elch', `${app}?raum=${code}`)
   await visible(guest, 'Du rätst ohne eigene Fotos mit. Gleich geht es los.')
   await visible(host, 'Ohne Fotos')
+  await visible(host, '3/12')
   assert.equal(await host.getByText('10 Fotos', { exact: true }).count(), 2)
   await shot(host, 'host-lobby')
   await button(host, 'Spiel starten').click()
@@ -124,8 +126,13 @@ try {
   assert.equal(await guesser.locator('img').count(), 0)
   await visible(host, '0 von 2 haben geantwortet.')
   assert.equal(await host.locator('.tv-roster li').filter({ hasText: 'Offen' }).count(), 2)
-  assert.equal(await host.locator('.tv-results').count(), 0)
+  assert.equal(await host.locator('.tv-picks').count(), 0)
   await fitsTv(host)
+  const answerBoxes = () => host.locator('.tv .answers li, .stage').evaluateAll(nodes => nodes.map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect()
+    return [x, y, width, height].map(Math.round)
+  }))
+  const questionBoxes = await answerBoxes()
   await shot(host, 'host-question')
   await shot(guesser, 'phone-question')
   await guesser.getByRole('button', { name: /In den Bergen/ }).click()
@@ -135,9 +142,11 @@ try {
   await guesser.reload()
   await visible(guesser, 'Deine Wahl', 45_000)
   await guest.getByRole('button', { name: /Am Meer/ }).click()
-  await visible(host, '✓ Richtige Antwort')
+  await host.locator('.answers li.tv-right .tv-check').waitFor()
+  assert.deepEqual(await answerBoxes(), questionBoxes)
+  assert.equal(await host.locator('.tv-board .tv-wrong').count(), 1)
   await host.locator('.tv-points [aria-label="1 Punkt"]').waitFor()
-  const times = await host.locator('.tv-results time').allTextContents()
+  const times = await host.locator('.tv-pick time').allTextContents()
   assert.equal(times.length, 2)
   assert.ok(times.every(time => /^\d+,\d s$/.test(time)))
   assert.equal(await button(host, 'Antwort auflösen').count(), 0)
@@ -151,7 +160,7 @@ try {
   await button(host, 'Erzählzeit starten').click()
   await button(host, 'Pausieren').click()
   await visible(guesser, 'Pausiert')
-  assert.equal(await host.locator('.tv :is(.answers, .tv-results, .tv-board)').count(), 0)
+  assert.equal(await host.locator('.tv :is(.answers, .tv-picks, .tv-board)').count(), 0)
   assert.equal(await host.getByAltText('Aktuelles Quizfoto').count(), 1)
   await fitsTv(host)
   await shot(host, 'host-story-paused')

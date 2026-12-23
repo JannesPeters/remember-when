@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import { AVATARS, createGame, MAX_PHOTOS, STORY_OPTIONS, validPhoto, validQuestion } from './game.js'
+import { AVATARS, createGame, MAX_PHOTOS, MAX_PLAYERS, STORY_OPTIONS, validPhoto, validQuestion } from './game.js'
 import { compress, load, loadHost, save, saveHost } from './storage.js'
 import { DEMO_PHONE, demoGame } from './demo.js'
 import { hostGame, joinGame, newRoom, normalizeRoom, validRoom } from './network.js'
@@ -375,22 +375,113 @@ function scoreTable(players) {
 const answerLetter = index => String.fromCharCode(65 + index)
 const answerSeconds = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
-function tvLeaderboard(players, results, correct) {
+const formatAnswerTime = ms => ms === null ? null : `${answerSeconds.format(ms / 1000)} s`
+
+function tvLeaderboard(players, results, correct, ownerId) {
+  const byPlayer = new Map(results.map(result => [result.playerId, result]))
   const gained = new Set(results.filter(result => result.choice === correct).map(result => result.playerId))
   const before = player => player.score - Number(gained.has(player.id))
   const previous = [...players].sort((a, b) => before(b) - before(a))
   const current = [...players].sort((a, b) => b.score - a.score)
+  const describe = p => {
+    const answer = byPlayer.get(p.id)
+    const outcome = answer ? answer.choice === correct ? 'right' : 'wrong' : 'none'
+    const status = outcome === 'right' ? '✓ Richtig' : outcome === 'wrong' ? '✗ Falsch'
+      : p.id === ownerId ? 'Setzt aus' : 'Keine Antwort'
+    return { answer, outcome, status, points: `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}` }
+  }
+  // Lower ranks collapse into this compact row when full rows would get too small to read (see fitLeaderboard).
+  const more = el('li', { class: 'tv-board-more', hidden: true }, el('span', { class: 'tv-more-count' }),
+    current.map(p => {
+      const { outcome, status, points } = describe(p)
+      return el('span', { class: `tv-more-player tv-more-${outcome}`, title: p.name, 'aria-label': `${p.name}: ${points}, ${status}` },
+        face(p.avatar), String(p.score), outcome !== 'none' && el('small', { 'aria-hidden': 'true' }, outcome === 'right' ? '✓' : '✗'))
+    }))
   return el('div', { class: 'tv-board' }, title('h2', 'Punktestand'),
-    el('ol', { class: 'tv-list' }, current.map(p => {
+    el('ol', { class: 'tv-list', style: `--rows: ${Math.max(1, players.length)}` }, current.map(p => {
       const oldRank = previous.findIndex(other => before(other) === before(p)) + 1
       const rank = current.findIndex(other => other.score === p.score) + 1
-      const points = `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}`
-      return el('li', { 'data-previous-index': String(previous.indexOf(p)), 'data-previous-rank': String(oldRank) },
+      const { answer, outcome, status, points } = describe(p)
+      return el('li', { class: `tv-${outcome}`, 'data-previous-index': String(previous.indexOf(p)),
+        'data-previous-rank': String(oldRank) },
         el('span', { class: 'tv-rank' }, String(rank)),
         el('strong', { title: p.name }, face(p.avatar), p.name),
+        el('small', { class: 'tv-outcome' }, status,
+          answer && ` · ${answerLetter(answer.choice)}`),
         el('span', { class: 'tv-points' }, el('span', { 'aria-label': points }, String(p.score)),
           gained.has(p.id) && el('small', { class: 'tv-gain', 'aria-label': '1 Punkt hinzugewonnen' }, '+1')))
-    })))
+    }), more))
+}
+
+// Keeps the single-column leaderboard readable without scrolling: rows stop shrinking at a minimum size,
+// and the lowest ranks that no longer fit move into one compact row of avatars and points.
+function fitLeaderboard() {
+  const list = root.querySelector('.tv-board ol')
+  if (!list) return
+  const rows = [...list.querySelectorAll('li[data-previous-index]')]
+  const more = list.querySelector('.tv-board-more')
+  const chips = [...more.querySelectorAll('.tv-more-player')]
+  for (let shown = rows.length; shown >= 1; shown--) {
+    // A "+1" row would take the same space as the row it replaces.
+    if (shown === rows.length - 1) continue
+    rows.forEach((row, i) => { row.hidden = i >= shown })
+    chips.forEach((chip, i) => { chip.hidden = i < shown })
+    more.hidden = shown === rows.length
+    more.firstChild.textContent = `+${rows.length - shown}`
+    list.style.setProperty('--rows', String(shown === rows.length ? shown : shown + 1))
+    if (list.scrollHeight <= list.clientHeight + 1) break
+  }
+}
+
+// Marks the open-question answer rows in place, so the reveal keeps the exact question layout.
+function markRevealedAnswers(options, players, results, correct) {
+  const playerById = new Map(players.map(p => [p.id, p]))
+  const picks = [...results].sort((a, b) => (a.ms ?? Infinity) - (b.ms ?? Infinity))
+  for (const [i, row] of [...options.children].entries()) {
+    const chosen = picks.filter(result => result.choice === i && playerById.has(result.playerId))
+    const right = i === correct
+    row.classList.add(right ? 'tv-right' : 'tv-wrong')
+    const box = row.querySelector('.answer-static')
+    box.querySelector('small')?.remove()
+    box.append(el('span', { class: 'tv-picks' },
+      right && el('b', { class: 'tv-check', 'aria-label': 'Richtige Antwort' }, '✓'),
+      chosen.map(result => {
+        const p = playerById.get(result.playerId)
+        const time = formatAnswerTime(result.ms)
+        return el('span', { class: 'tv-pick', title: p.name },
+          face(p.avatar), el('span', { class: 'tv-pick-name' }, p.name),
+          !right && el('span', { 'aria-label': 'falsch' }, '✗'),
+          time && el('time', {}, time))
+      }),
+      el('span', { class: 'tv-pick-more', hidden: true })))
+  }
+}
+
+// Shrinks the pick chips (name+time → name → avatar → "+n") until they fit beside the answer text.
+function fitRevealPicks() {
+  for (const picks of root.querySelectorAll('.tv-picks')) {
+    const chips = [...picks.querySelectorAll('.tv-pick')]
+    const more = picks.querySelector('.tv-pick-more')
+    chips.forEach(chip => { chip.hidden = false })
+    more.hidden = true
+    picks.style.maxWidth = ''
+    const row = picks.parentElement
+    const text = row.children[1]
+    const style = getComputedStyle(row)
+    const space = row.getBoundingClientRect().right - parseFloat(style.paddingRight) -
+      text.getBoundingClientRect().right - parseFloat(style.columnGap || 0)
+    picks.style.maxWidth = `${Math.max(0, space)}px`
+    const fits = () => picks.scrollWidth <= Math.max(0, space) + .5
+    for (const level of ['full', 'name', 'face']) {
+      picks.dataset.fit = level
+      if (fits()) break
+    }
+    for (let shown = chips.length - 1; !fits() && shown >= 0; shown--) {
+      chips[shown].hidden = true
+      more.hidden = false
+      more.textContent = `+${chips.length - shown}`
+    }
+  }
 }
 
 function animateTvLeaderboard() {
@@ -400,20 +491,21 @@ function animateTvLeaderboard() {
   if (animatedReveal === reveal) return
   animatedReveal = reveal
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  const rows = [...root.querySelectorAll('.tv-board li')]
+  const rows = [...root.querySelectorAll('.tv-board li[data-previous-index]')]
   const positions = rows.map(row => row.getBoundingClientRect())
   for (const [i, row] of rows.entries()) {
+    if (row.hidden) continue
     const { left, top } = positions[row.dataset.previousIndex]
     const dx = left - positions[i].left
     const dy = top - positions[i].top
-    if (dx || dy) row.animate([
+    if ((dx || dy) && !rows[row.dataset.previousIndex].hidden) row.animate([
       { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0)' },
-    ], { duration: 450, delay: 280, fill: 'backwards', easing: 'ease-out' })
+    ], { duration: 750, delay: 280, fill: 'backwards', easing: 'ease-in-out' })
     const rank = row.querySelector('.tv-rank')
     if (rank.textContent !== row.dataset.previousRank) {
       const previous = el('span', { class: 'tv-previous-rank', 'aria-hidden': 'true' }, row.dataset.previousRank)
       rank.append(previous)
-      previous.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, delay: 560, fill: 'both' })
+      previous.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, delay: 750, fill: 'both' })
     }
     row.querySelector('.tv-gain')?.animate([
       { opacity: 0, transform: 'translateY(.4em)' }, { opacity: 1, transform: 'translateY(0)' },
@@ -448,29 +540,10 @@ function tvRoundView({ phase, round: r, players, index, total }, options, story,
       stage())
   }
 
-  const results = r.results
-  const byPlayer = new Map(results.map(result => [result.playerId, result]))
-  const sorted = [...players].sort((a, b) =>
-    Number(byPlayer.has(b.id)) - Number(byPlayer.has(a.id)) ||
-    (byPlayer.get(a.id)?.ms ?? Infinity) - (byPlayer.get(b.id)?.ms ?? Infinity))
+  markRevealedAnswers(options, players, r.results, r.correct)
   return screen(
-    el('section', { class: 'tv-card tv-reveal' }, heading, title('h1', r.text),
-      el('div', { class: 'tv-correct' }, el('strong', {}, '✓ Richtige Antwort'),
-        el('span', {}, `${answerLetter(r.correct)} · ${r.options[r.correct]}`)),
-      el('ul', { class: 'tv-answer-key', 'aria-label': 'Weitere Antwortmöglichkeiten' },
-        r.options.map((text, i) => i !== r.correct && el('li', {}, `${answerLetter(i)} · ${text}`))),
-      el('div', { class: 'tv-reveal-lists' },
-        el('div', { class: 'tv-answers-given' }, title('h2', 'Antworten'),
-          el('ul', { class: 'tv-list tv-results', 'aria-label': 'Antworten und Antwortzeiten' }, sorted.map(p => {
-            const answer = byPlayer.get(p.id)
-            const label = answer ? answerLetter(answer.choice) : p.id === r.ownerId ? 'Setzt aus' : 'Keine Antwort'
-            return el('li', {}, el('strong', { title: p.name }, face(p.avatar), p.name),
-              el('span', { class: answer?.choice === r.correct ? 'tv-answered' : null,
-                title: answer ? r.options[answer.choice] : null }, label),
-              answer && el('time', {}, answer.ms === null ? '–' : `${answerSeconds.format(answer.ms / 1000)} s`))
-          }))),
-        tvLeaderboard(players, results, r.correct)),
-      el('div', { class: 'tv-reveal-actions' }, controls)),
+    el('section', { class: 'tv-card tv-question tv-reveal' }, heading, title('h1', r.text), options,
+      tvLeaderboard(players, r.results, r.correct, r.ownerId), controls),
     stage(`Foto von ${r.owner}`))
 }
 
@@ -488,7 +561,9 @@ function hostLobby() {
             await navigator.clipboard.writeText(invite(state.room))
             message = 'Einladungslink kopiert.'
           }, 'Der Link konnte nicht kopiert werden. Nutze den QR-Code oder Raumcode.'), { secondary: true })))),
-      panel(title('h2', 'Wer spielt mit?'),
+      panel(el('div', { class: 'roster-head' }, title('h2', 'Wer spielt mit?'),
+        el('span', { class: 'pill', 'aria-label': `${state.players.length} von ${MAX_PLAYERS} Plätzen belegt` },
+          `${state.players.length}/${MAX_PLAYERS}`)),
         state.players.length ? el('ul', { class: 'roster' }, state.players.map(p => el('li', {},
           el('strong', {}, face(p.avatar), p.name), pill(!online.has(p.id) ? 'Nicht verbunden' : p.count ? photoCount(p.count) : 'Ohne Fotos'))))
           : note('Noch ist niemand im Raum.'),
@@ -594,6 +669,8 @@ function render() {
     view === 'home' ? home() : view === 'join' ? joinForm() : view === 'prep' ? prep() :
       view === 'edit' ? editor() : gameView(view === 'host')),
   el('footer', {}, 'Ein Abend. Viele Geschichten.'))
+  fitRevealPicks()
+  fitLeaderboard()
   animateTvLeaderboard()
   if (focus) [...root.querySelectorAll('[data-focus]')].find(node => node.dataset.focus === focus)?.focus({ preventScroll: true })
 }
@@ -607,6 +684,7 @@ setInterval(() => {
   const pause = root.querySelector('button[data-focus="Pausieren"]')
   if (pause) pause.disabled = state.timer.deadline <= now
 }, 250)
+addEventListener('resize', () => { fitRevealPicks(); fitLeaderboard() })
 
 async function init() {
   try {

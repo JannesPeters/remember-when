@@ -1,5 +1,5 @@
 import Peer from 'peerjs'
-import { everyoneAnswered, MAX_IMAGE, MAX_PHOTOS, MIN_PHOTOS, REVEAL_DELAY_MS, snapshot, transition, validPhoto } from './game.js'
+import { everyoneAnswered, MAX_IMAGE, MAX_PHOTOS, MAX_PLAYERS, MIN_PHOTOS, REVEAL_DELAY_MS, snapshot, transition, validPhoto } from './game.js'
 import { saveHost } from './storage.js'
 
 const CHUNK = 10_000
@@ -73,7 +73,8 @@ export function hostGame(initial, onState, onStatus) {
         if (!game.players.some(p => p.id === msg.id)) await apply({ type: 'join', id: msg.id, name: msg.name.trim(), avatar: msg.avatar })
         if (!game.players.some(p => p.id === msg.id)) {
           client.denied = true
-          return reply('denied', { text: 'Das Spiel läuft bereits oder der Raum ist voll.' })
+          return reply('denied', { text: game.phase === 'lobby'
+            ? `Der Raum ist voll (max. ${MAX_PLAYERS} Spieler).` : 'Das Spiel läuft bereits.' })
         }
         if (client.closed) return
         client.id = msg.id
