@@ -187,11 +187,13 @@ async function teardown(next) {
   if (host && !demo && !(next.name === 'host' && next.code === state?.room)) {
     host.stop()
     host = state = null
+    status = ''
     await save('active', null)
   }
   if (connection && !demo && !(next.name === 'join' && next.code === room)) {
     connection.stop()
     connection = state = null
+    status = ''
     room = ''
     await save('active', null)
   }

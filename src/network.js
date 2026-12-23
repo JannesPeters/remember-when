@@ -118,9 +118,11 @@ export function hostGame(initial, onState, onStatus) {
     })
   }
 
-  peer.on('open', () => onStatus(''))
-  peer.on('disconnected', () => onStatus('Anmeldung beim Verbindungsdienst wird wiederholt …'))
-  peer.on('error', error => onStatus(error.type === 'unavailable-id'
+  // peer.destroy() in stop() emits 'disconnected' itself; a deliberate shutdown must not report status.
+  const status = text => { if (!stopped) onStatus(text) }
+  peer.on('open', () => status(''))
+  peer.on('disconnected', () => status('Anmeldung beim Verbindungsdienst wird wiederholt …'))
+  peer.on('error', error => status(error.type === 'unavailable-id'
     ? 'Dieser Raum ist schon auf einem anderen Gerät geöffnet. Schließe dort das Spiel und lade diese Seite neu.'
     : supported(error)))
   peer.on('connection', channel => {
@@ -235,6 +237,7 @@ export function joinGame({ room, id, name, avatar, album, onState, onStatus }) {
     peer.on('open', connect)
     peer.on('error', error => {
       console.error(error)
+      if (stopped) return
       if (channel || !state) onStatus('Verbindung zur Spielleitung wird gesucht …')
       if (error.type === 'peer-unavailable') {
         const previous = channel
