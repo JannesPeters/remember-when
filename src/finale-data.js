@@ -1,3 +1,4 @@
+import { contributors } from './game.js'
 const seconds = ms => `${(ms / 1000).toFixed(1).replace('.', ',')} s`
 const clock = ms => {
   const s = Math.round(ms / 1000)
@@ -21,7 +22,8 @@ function seeded(text) {
 // Every fact the game's data supports, grouped by theme and rated by how interesting it is (0–1).
 export function candidates(game) {
   const players = game.players
-  const name = id => players.find(p => p.id === id)?.name ?? '?'
+  const everyone = contributors(game)
+  const name = id => everyone.find(p => p.id === id)?.name ?? '?'
   const of = id => { const n = name(id); return /[sßxz]$/i.test(n) ? `${n}’` : `${n}s` }
   const log = game.log ?? []
   const stories = game.stories ?? []
@@ -93,9 +95,9 @@ export function candidates(game) {
     : `${Math.round(tricky.rate * 100)} % richtig – ${of(tricky.owner)} Foto`, [tricky.owner], tricky)
   const easy = rated.find(e => e.rate === 1 && e.given >= 2)
   if (easy) add('photo', 0.5, '🎯', 'Von allen erraten', `${of(easy.owner)} Foto`, [easy.owner], easy)
-  const option = e => players.find(p => p.id === e.owner)?.photos.find(p => p.id === e.photo)?.questions[e.question ?? 0]?.options
+  const option = e => everyone.find(p => p.id === e.owner)?.photos.find(p => p.id === e.photo)?.questions[e.question ?? 0]?.options
   const astray = rated.map(e => {
-    const counts = [0, 1, 2].filter(c => c !== e.correct).map(c => ({ c, n: Object.values(e.answers).filter(x => x === c).length }))
+    const counts = (option(e) ?? [0, 1, 2]).map((_, c) => c).filter(c => c !== e.correct).map(c => ({ c, n: Object.values(e.answers).filter(x => x === c).length }))
     const top = counts.sort((a, b) => b.n - a.n)[0]
     return { ...e, choice: top.c, n: top.n, share: top.n / e.given }
   }).filter(e => e.given >= 2 && e.share > 0.5 && option(e)?.[e.choice]).sort((a, b) => b.share - a.share)[0]
@@ -184,7 +186,7 @@ export function pickFacts(facts, seed, count = 4, max = 8) {
 
 // Fun facts and photo thumbnails for the final screen, derived from the host's game log.
 export function finale(game, withImages) {
-  const photoOf = (owner, photo) => game.players.find(p => p.id === owner)?.photos.find(p => p.id === photo)
+  const photoOf = (owner, photo) => contributors(game).find(p => p.id === owner)?.photos.find(p => p.id === photo)
   const facts = pickFacts(candidates(game), `${game.room}/${game.rounds.map(r => r.photo).join()}`).map(({ icon, title, text, about }) =>
     ({ icon, title, text, image: withImages && about ? photoOf(about.owner, about.photo)?.image : undefined }))
   const shown = [...new Map(game.rounds.map(r => [`${r.owner}/${r.photo}`, r])).values()]

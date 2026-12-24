@@ -9,6 +9,8 @@ const browser = await chromium.launch({ executablePath })
 const errors = []
 async function page(viewport) {
   const context = await browser.newContext({ viewport })
+  // Only the albums made in this test take part; external media hosts stay offline.
+  await context.route(url => !/^(localhost|127\.0\.0\.1|0\.peerjs\.com)$/.test(url.hostname) && /\.(json|jpe?g|mp4)$/.test(url.pathname), route => route.abort())
   const tab = await context.newPage()
   tab.on('pageerror', error => errors.push(error))
   return tab
@@ -119,8 +121,9 @@ try {
   await host.goBack()
   await visible(host, 'Hereinspaziert!')
   assert.equal(await host.locator('.room-code').innerText(), code)
-  await button(host, '60 s').click()
-  await host.locator('.chip.active', { hasText: '60 s' }).waitFor()
+  const storyLength = host.getByRole('group', { name: 'Erzählzeit pro Foto' })
+  await storyLength.getByRole('button', { name: '60 s', exact: true }).click()
+  await storyLength.locator('.chip.active', { hasText: '60 s' }).waitFor()
   await Promise.all(players.map(prepare))
   await shot(players[0], 'phone-album')
   await Promise.all(players.map((tab, i) => join(tab, code, ['Fuchs', 'Eule'][i], i === 0 ? `${app}#/join/${code}` : null)))

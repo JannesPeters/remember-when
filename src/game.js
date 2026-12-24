@@ -12,6 +12,7 @@ export const EXTRA_MS = 60_000
 export const EXTRA_OPTIONS = [0, 30_000, 60_000, 120_000]
 // 2× and extra hard questions open with a short splash; answers (and answer times) start after it.
 export const INTRO_MS = 1_500
+export const GUEST = 'guest'
 
 export const createGame = room => ({
   room, phase: 'lobby', players: [], rounds: [], index: 0, answers: {}, timer: null, storyMs: STORY_MS, extraMs: EXTRA_MS,
@@ -30,15 +31,21 @@ const flag = value => value === undefined || typeof value === 'boolean'
 const indices = (value, count) => Array.isArray(value) && value.length >= 1 && value.length <= count &&
   value.every(i => Number.isInteger(i) && i >= 0 && i < count) && new Set(value).size === value.length
 
-export function validQuestion(q) {
+function checkQuestion(q, maxOptions) {
   if (!q || !text(q.text) || !flag(q.hard) || !MODES.includes(modeOf(q))) return false
   const mode = modeOf(q)
   if (mode === 'owner') return true
   if (mode === 'truefalse') return q.correct === 0 || q.correct === 1
-  if (!Array.isArray(q.options) || q.options.length !== 3 || !q.options.every(text) ||
-      new Set(q.options.map(x => x.trim().toLowerCase())).size !== 3) return false
-  return mode === 'multi' ? indices(q.correct, 3) : Number.isInteger(q.correct) && q.correct >= 0 && q.correct < 3
+  const count = Array.isArray(q.options) ? q.options.length : 0
+  if (count < 3 || count > maxOptions || !q.options.every(text) ||
+      new Set(q.options.map(x => x.trim().toLowerCase())).size !== count) return false
+  return mode === 'multi' ? indices(q.correct, count) : Number.isInteger(q.correct) && q.correct >= 0 && q.correct < count
 }
+
+// Players write exactly three answers; guest questions may have a fourth.
+export const MAX_GUEST_OPTIONS = 4
+export const validQuestion = q => checkQuestion(q, 3)
+export const validGuestQuestion = q => checkQuestion(q, MAX_GUEST_OPTIONS) && modeOf(q) !== 'owner'
 
 // Keeps only the fields that belong to the question's mode, e.g. after switching modes in the editor.
 export function cleanQuestion(q) {
@@ -49,12 +56,14 @@ export function cleanQuestion(q) {
   return { ...base, options: q.options.map(o => o.trim()), correct: mode === 'multi' ? [...q.correct].sort((a, b) => a - b) : q.correct }
 }
 
-export function validPhoto(photo) {
+export const validPhoto = photo => checkPhoto(photo, validQuestion)
+
+function checkPhoto(photo, question) {
   return !!photo && typeof photo.id === 'string' && /^[\w-]{1,64}$/.test(photo.id) &&
     typeof photo.image === 'string' && photo.image.length <= MAX_IMAGE &&
     /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo.image) &&
     Array.isArray(photo.questions) && photo.questions.length >= 1 &&
-    photo.questions.length <= 3 && photo.questions.every(validQuestion) && flag(photo.double) &&
+    photo.questions.length <= 3 && photo.questions.every(q => question(q)) && flag(photo.double) &&
     !(photo.double && photo.questions.some(q => q.hard))
 }
 
@@ -95,6 +104,15 @@ export function scoreRound({ mode, correct, answers, double = false, hard = fals
 const answerKey = choice => Array.isArray(choice) ? [...choice].sort((a, b) => a - b).join(',') : choice
 
 export const AVATARS = ['🦊', '🐻', '🐼', '🐨', '🐸', '🦉', '🐧', '🦄', '🐷', '🐱', '🐶', '🦁', '🎅', '⛄', '🦌', '🧝']
+// Guest photos come from a contributor who is not playing: they join the shuffle but not the scoreboard.
+export function validGuest(guest) {
+  return !!guest && typeof guest.name === 'string' && !!guest.name.trim() && guest.name.length <= 30 &&
+    Array.isArray(guest.photos) && guest.photos.length >= MIN_PHOTOS && guest.photos.length <= MAX_PHOTOS &&
+    new Set(guest.photos.map(p => p.id)).size === guest.photos.length &&
+    guest.photos.every(p => checkPhoto(p, validGuestQuestion) && p.questions.length === 1 &&
+      typeof p.video === 'string' && /^https?:\/\//.test(p.video) &&
+      Number.isInteger(p.storyMs) && p.storyMs > 0 && p.storyMs <= 600_000)
+}
 
 const round = game => game.rounds[game.index]
 const extraLeft = game => Math.max(0, (game.extraMs ?? EXTRA_MS) - (game.extraUsed?.[round(game).owner] ?? 0))
@@ -108,6 +126,10 @@ function stopExtra(game, now) {
   const used = game.extra - unused
   return { ...game, extra: 0, extraUsed: used ? { ...game.extraUsed, [owner]: (game.extraUsed?.[owner] ?? 0) + used } : game.extraUsed,
     timer: deadline === null ? { deadline, remaining: remaining - unused } : { deadline: deadline - unused, remaining } }
+}
+
+export function contributors(game) {
+  return game.guest ? [...game.players, { ...game.guest, id: GUEST }] : game.players
 }
 
 // Moves askedAt past the intro of a marked question, so the splash never counts as answer time.
@@ -140,10 +162,14 @@ export function transition(game, action, now = Date.now(), random = Math.random)
       if (game.phase !== 'lobby' || !EXTRA_OPTIONS.includes(action.ms)) break
       return { ...game, extraMs: action.ms }
     }
+    case 'guest': {
+      if (game.phase !== 'lobby' || !validGuest(action.guest)) break
+      return { ...game, guest: { name: action.guest.name.trim(), photos: action.guest.photos } }
+    }
     case 'start': {
       if (game.phase !== 'lobby') break
-      const { players } = game
-      if (players.length < 2 || !players.some(p => p.photos.length)) break
+      const players = contributors(game)
+      if (game.players.length < 2 || !players.some(p => p.photos.length)) break
       const photos = players.flatMap(p => p.photos.map(photo => ({
         owner: p.id, photo: photo.id, questions: photo.questions.length,
       })))
@@ -186,7 +212,22 @@ export function transition(game, action, now = Date.now(), random = Math.random)
     }
     case 'story': {
       if (game.phase !== 'reveal' || !lastQuestionOfPhoto(game)) break
-      return { ...game, phase: 'story', storyAt: now, pausedMs: 0, extra: 0, timer: { deadline: now + (game.storyMs ?? STORY_MS), remaining: null } }
+      const ms = currentPhoto(game).photo.storyMs ?? game.storyMs ?? STORY_MS
+      return { ...game, phase: 'story', storyAt: now, pausedMs: 0, extra: 0, timer: { deadline: now + ms, remaining: null } }
+    }
+    case 'replay': {
+      // Restarts a guest story video together with its timer, so the game never moves on mid-replay.
+      const ms = game.phase === 'story' && currentPhoto(game).photo.storyMs
+      if (!ms) break
+      const stopped = stopExtra(game, now)
+      return { ...stopped, pausedMs: (game.pausedMs ?? 0) + (game.pausedAt === undefined ? 0 : now - game.pausedAt),
+        pausedAt: undefined, timer: { deadline: now + ms, remaining: null } }
+    }
+    case 'hold': {
+      // Keeps the story clock running while a guest video still plays, e.g. after buffering.
+      const max = game.phase === 'story' && currentPhoto(game).photo.storyMs
+      if (!max || game.timer.deadline === null || !Number.isInteger(action.ms) || action.ms <= 0 || action.ms > max) break
+      return { ...game, timer: { deadline: Math.max(game.timer.deadline, now + action.ms), remaining: null } }
     }
     case 'pause': {
       if (game.phase !== 'story' || game.timer.deadline === null || game.timer.deadline <= now) break
@@ -234,7 +275,7 @@ export function everyoneAnswered(game, connected) {
 export function currentPhoto(game) {
   const r = round(game)
   if (!r) return null
-  const player = game.players.find(p => p.id === r.owner)
+  const player = contributors(game).find(p => p.id === r.owner)
   const photo = player.photos.find(p => p.id === r.photo)
   return { player, photo, question: photo.questions[r.question] }
 }
@@ -253,12 +294,14 @@ export function snapshot(game, id = null) {
     storyMs: game.storyMs ?? STORY_MS, extraMs: game.extraMs ?? EXTRA_MS,
     players: game.players.map(({ id, name, avatar, score, photos }) => ({ id, name, avatar, score, count: photos.length })),
     deckId: game.players.find(p => p.id === id)?.deckId,
+    ...(id === null ? { guestCount: game.guest?.photos.length ?? 0 } : {}),
     round: current && {
       text: current.question.text, mode: modeOf(current.question), options: roundOptions(game, current.question),
       double: !!current.photo.double, hard: !!current.question.hard,
-      answered: Object.keys(game.answers).length, answeredBy: Object.keys(game.answers), eligible: game.players.length - 1,
+      answered: Object.keys(game.answers).length, answeredBy: Object.keys(game.answers),
+      eligible: game.players.length - (current.player.id === GUEST ? 0 : 1),
       own: id === current.player.id, choice: game.answers[id],
-      ...(id === null ? { image: current.photo.image } : {}),
+      ...(id === null ? { image: current.photo.image, video: current.photo.video } : {}),
       ...(game.phase === 'question' ? { askedAt: game.askedAt } : {}),
       ...(id === null && game.phase === 'question' ? { ownerId: current.player.id } : {}),
       ...(id === null && game.phase === 'reveal' ? {

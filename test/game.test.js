@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { finishDemoGame } from '../src/demo.js'
-import { answerPoints, cleanQuestion, createGame, everyoneAnswered, INTRO_MS, oneQuestion, scoreRound, snapshot, STORY_MS, transition, validPhoto, validQuestion } from '../src/game.js'
+import { answerPoints, cleanQuestion, createGame, everyoneAnswered, GUEST, INTRO_MS, oneQuestion, scoreRound, snapshot, STORY_MS, transition, validPhoto, validQuestion } from '../src/game.js'
 
 const question = { text: 'Wo war das?', options: ['Am Meer', 'Im Wald', 'Zu Hause'], correct: 0 }
 const photos = () => Array.from({ length: 10 }, (_, i) => ({
@@ -353,4 +353,68 @@ test('2× and extra hard questions open after a short intro that never counts as
   assert.equal(game.askedAt, 1000)
   game = send(send(send(game, 'reveal'), 'story'), 'next', {}, 5000)
   assert.equal(game.askedAt, 5000 + INTRO_MS)
+})
+
+test('guest photos join the shuffle, are answered by every player and use their own story length', () => {
+  const guestPhoto = { id: 'g1', image: 'data:image/jpeg;base64,YQ==', questions: [question],
+    video: 'https://example.com/x/g1.mp4', storyMs: 42_000 }
+  let game = createGame('ABCDEFGH')
+  for (const id of ['a', 'b']) game = send(game, 'join', { id, name: id.toUpperCase() })
+  assert.equal(send(game, 'start'), game)
+  for (const guest of [{ name: '', photos: [guestPhoto] }, { name: 'Gast', photos: [{ ...guestPhoto, video: 'javascript:x' }] },
+    { name: 'Gast', photos: [{ ...guestPhoto, storyMs: undefined }] }, { name: 'Gast', photos: [] },
+    { name: 'Gast', photos: [{ ...guestPhoto, questions: [question, question] }] },
+    { name: 'Gast', photos: [{ ...guestPhoto, questions: [{ mode: 'owner', text: 'Wer?' }] }] },
+    { name: 'Gast', photos: [{ ...guestPhoto, questions: [{ text: 'Wo?', options: ['A', 'B', 'C', 'D', 'E'], correct: 0 }] }] }]) {
+    assert.equal(send(game, 'guest', { guest }), game)
+  }
+  game = send(game, 'guest', { guest: { name: ' Gast ', photos: [guestPhoto] } })
+  assert.equal(game.guest.name, 'Gast')
+  assert.equal(snapshot(game).guestCount, 1)
+  assert.equal(snapshot(game, 'a').guestCount, undefined)
+
+  const started = send(game, 'start')
+  assert.deepEqual(started.rounds, [{ owner: GUEST, photo: 'g1', question: 0 }])
+  assert.deepEqual(started.players.map(p => p.id), ['a', 'b'])
+  assert.equal(send(started, 'guest', { guest: { name: 'X', photos: [guestPhoto] } }), started)
+  assert.equal(snapshot(started).round.eligible, 2)
+  assert.equal(snapshot(started).round.video, guestPhoto.video)
+  assert.equal(snapshot(started, 'a').round.video, undefined)
+  assert.equal(snapshot(started, 'a').round.own, false)
+
+  let answered = send(started, 'answer', { id: 'a', index: 0, choice: 0 })
+  assert.equal(everyoneAnswered(answered, new Set(['a'])), true)
+  answered = send(answered, 'answer', { id: 'b', index: 0, choice: 1 })
+  const revealed = send(answered, 'reveal')
+  assert.equal(snapshot(revealed, 'b').round.owner, 'Gast')
+  assert.deepEqual(revealed.players.map(p => p.score), [1, 0])
+  assert.equal(send(revealed, 'story', {}, 1000).timer.deadline, 43_000)
+  const story = send(revealed, 'story', {}, 1000)
+  const paused = send(story, 'pause', {}, 41_000)
+  const replayed = send(paused, 'replay', {}, 50_000)
+  assert.deepEqual(replayed.timer, { deadline: 92_000, remaining: null })
+  assert.equal(replayed.pausedAt, undefined)
+  assert.equal(replayed.pausedMs, 9_000)
+  assert.equal(send(revealed, 'replay', {}, 2000), revealed)
+  assert.equal(send(story, 'hold', { ms: 5000 }, 40_000).timer.deadline, 45_000)
+  assert.equal(send(story, 'hold', { ms: 1000 }, 40_000).timer.deadline, 43_000)
+  assert.equal(send(story, 'hold', { ms: 43_000 }, 40_000), story)
+  assert.equal(send(paused, 'hold', { ms: 5000 }, 42_000), paused)
+  const playerStory = send(send(play([question]), 'reveal'), 'story')
+  assert.equal(send(playerStory, 'replay'), playerStory)
+  assert.equal(send(playerStory, 'hold', { ms: 5000 }), playerStory)
+})
+
+test('guest questions may offer a fourth answer, player questions keep exactly three', () => {
+  const four = { text: 'Wo?', options: ['Berlin', 'Valencia', 'Bremen', 'Seoul'], correct: 3 }
+  assert.equal(validQuestion(four), false)
+  assert.equal(validPhoto({ id: 'p', image: 'data:image/jpeg;base64,YQ==', questions: [four] }), false)
+  const guestPhoto = { id: 'g1', image: 'data:image/jpeg;base64,YQ==', questions: [four], video: 'https://example.com/g1.mp4', storyMs: 5000 }
+  let game = createGame('ABCDEFGH')
+  for (const id of ['a', 'b']) game = send(game, 'join', { id, name: id.toUpperCase() })
+  game = send(send(game, 'guest', { guest: { name: 'Gast', photos: [guestPhoto] } }), 'start')
+  assert.deepEqual(snapshot(game, 'a').round.options, four.options)
+  assert.equal(send(game, 'answer', { id: 'a', index: 0, choice: 4 }), game)
+  game = send(send(game, 'answer', { id: 'a', index: 0, choice: 3 }), 'answer', { id: 'b', index: 0, choice: 2 })
+  assert.deepEqual(send(game, 'reveal').players.map(p => p.score), [1, 0])
 })
