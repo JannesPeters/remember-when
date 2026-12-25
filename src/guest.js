@@ -1,10 +1,10 @@
 import { MAX_IMAGE, STORY_MS } from './game.js'
 
 // Optional "Gastbeiträge": photos with questions and a story video from someone who is not playing.
-// The pack lives on a separate static host; VITE_GUEST_PACK can point a build at another one.
-const PACK = import.meta.env.VITE_GUEST_PACK || 'https://rw-media-k7q3.vercel.app/01755624d193e97f9a3cb9aa2ce0ca52/pack.json'
-// Every new host game loads the pack. The normal demo never does; the preview demo below always does.
-export const GUEST_ENABLED = true
+// The pack lives on a separate static host; a build only loads one when VITE_GUEST_PACK points at it.
+const PACK = import.meta.env.VITE_GUEST_PACK
+// When on, every new host game loads the pack. The normal demo never does; the preview demo below does if a pack is set.
+export const GUEST_ENABLED = false
 const PREVIEW = '6ca9e178ba1f9c5e4b33d3a3ea10ffd0aad5711dd98661832de63da9aaf0f7e6'
 
 export async function isPreview(code) {
