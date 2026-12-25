@@ -2,6 +2,8 @@
 
 Ein deutsches Fotoquiz für die Familie: Auf dem Fernseher erscheinen alte Fotos, auf dem Handy tippt ihr die Antworten. Danach gehört die Bühne der Geschichte hinter dem Bild.
 
+Jetzt spielen: **[jannespeters.github.io/remember-when](https://jannespeters.github.io/remember-when/)**
+
 ## So spielt ihr
 
 Zum Ausprobieren ohne Mitspielende: auf der Startseite **Demo starten**. Oma, Opa, Lena, Mama, Papa und Onkel Ben spielen mit Beispielfotos mit und antworten automatisch; über **Handy-Ansicht** siehst du das Spiel auf Omas Handy. **Zum Ende** simuliert die restlichen Runden und zeigt direkt das Finale.
